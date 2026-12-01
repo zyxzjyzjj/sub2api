@@ -6,6 +6,9 @@
     @close="handleClose"
   >
     <div class="space-y-4">
+      <RouterLink v-if="account" :to="{ path: '/admin/account-quality', query: { account: String(account.id) } }" class="block text-sm text-primary-600 underline dark:text-primary-400" @click="handleClose">
+        {{ t('admin.accountQuality.title') }}
+      </RouterLink>
       <!-- Account Info Card -->
       <div
         v-if="account"

@@ -1,0 +1,137 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/accountquality"
+)
+
+const AccountQualityPauseKey = "quality_pause"
+const AccountQualityLastResultKey = "quality_last_result"
+
+type AccountQualityPlan struct {
+	ID              int64                  `json:"id"`
+	AccountID       int64                  `json:"account_id"`
+	Spec            accountquality.Request `json:"spec"`
+	Enabled         bool                   `json:"enabled"`
+	IntervalMinutes int                    `json:"interval_minutes"`
+	Revision        int64                  `json:"revision"`
+	NextRunAt       time.Time              `json:"next_run_at"`
+}
+
+type AccountQualityOutcome struct {
+	Status           string                  `json:"status"`
+	Results          []accountquality.Result `json:"results"`
+	ConfirmedFailure bool                    `json:"confirmed_failure"`
+	Message          string                  `json:"message,omitempty"`
+	Reviewed         bool                    `json:"reviewed,omitempty"`
+	ReviewReason     string                  `json:"review_reason,omitempty"`
+}
+
+type AccountQualityRun struct {
+	ID              int64                  `json:"id"`
+	AccountID       int64                  `json:"account_id"`
+	PlanID          *int64                 `json:"plan_id"`
+	PlanRevision    int64                  `json:"plan_revision"`
+	Spec            accountquality.Request `json:"spec"`
+	State           string                 `json:"state"`
+	Result          AccountQualityOutcome  `json:"result"`
+	WorkerID        string                 `json:"-"`
+	CancelRequested bool                   `json:"cancel_requested"`
+	PausedAccount   bool                   `json:"paused_account"`
+	CreatedAt       time.Time              `json:"created_at"`
+	StartedAt       *time.Time             `json:"started_at"`
+	FinishedAt      *time.Time             `json:"finished_at"`
+	IdentityHash    string                 `json:"-"`
+}
+
+// The repository commits evidence, account pausing and scheduler outbox events
+// in the same transaction. Locks and leases coordinate all server replicas.
+type AccountQualityRepository interface {
+	Plans(context.Context, int64) ([]AccountQualityPlan, error)
+	SavePlan(context.Context, AccountQualityPlan) (*AccountQualityPlan, error)
+	DeletePlan(context.Context, int64, int64) error
+	Enqueue(context.Context, int64, accountquality.Request) (*AccountQualityRun, error)
+	History(context.Context, int64, string) ([]AccountQualityRun, error)
+	Detail(context.Context, int64, int64) (*AccountQualityRun, error)
+	Cancel(context.Context, int64) error
+	ClearHistory(context.Context, int64, string) error
+	ScheduleDue(context.Context) error
+	Claim(context.Context, string, int) ([]AccountQualityRun, error)
+	Cancelled(context.Context, string) ([]int64, error)
+	Complete(context.Context, AccountQualityRun, AccountQualityOutcome, string) (bool, error)
+	Resume(context.Context, int64) error
+	Review(context.Context, int64, int64, bool, string) error
+}
+
+// QualityAccountIdentity excludes transient usage/quota observations. JWT token
+// refresh preserves the principal identity; opaque credentials are compared
+// conservatively so an unidentified replacement cannot inherit an old verdict.
+func QualityAccountIdentity(account *Account, model string) string {
+	if account == nil {
+		return ""
+	}
+	identity := map[string]any{
+		"platform": account.Platform, "type": account.Type, "parent": account.ParentAccountID,
+		"proxy": account.ProxyID, "model": account.GetMappedModel(model),
+		"action": account.Extra[AccountQualityPauseKey],
+	}
+	for _, key := range []string{"base_url", "api_key", "account_id", "chatgpt_account_id", "email", "auth_mode", "agent_private_key", "client_id", "api_protocol", "model_mapping", "header_overrides"} {
+		identity[key] = account.Credentials[key]
+	}
+	identity["principal"] = qualityTokenPrincipal(qualityString(account.Credentials["access_token"]))
+	if siwc, ok := account.Credentials["siwc"].(map[string]any); ok {
+		identity["siwc"] = map[string]any{"client_id": siwc["client_id"], "principal": qualityTokenPrincipal(qualityString(siwc["access_token"]))}
+	}
+	data, _ := json.Marshal(identity)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+func qualityTokenPrincipal(token string) any {
+	parts := strings.Split(token, ".")
+	if len(parts) == 3 && len(parts[1]) <= 64<<10 {
+		data, err := base64.RawURLEncoding.DecodeString(parts[1])
+		var claims map[string]any
+		if err == nil && json.Unmarshal(data, &claims) == nil {
+			principal := map[string]any{}
+			for _, key := range []string{"sub", "email", "iss", "https://api.openai.com/auth"} {
+				if value, found := claims[key]; found {
+					principal[key] = value
+				}
+			}
+			if qualityString(principal["sub"]) != "" || principal["https://api.openai.com/auth"] != nil {
+				return principal
+			}
+		}
+	}
+	// Comparison only, never authentication: credentials remain hashed at rest in
+	// the run identity, and no unverified JWT claim grants any permission.
+	return fmt.Sprintf("opaque:%x", sha256.Sum256([]byte(token)))
+}
+
+func ResolveQualityAccountIdentity(ctx context.Context, repo AccountRepository, account *Account, model string) (string, error) {
+	identity := QualityAccountIdentity(account, model)
+	if account.IsCredentialShadow() {
+		parent, err := resolveCredentialAccount(ctx, repo, account)
+		if err != nil {
+			return "", err
+		}
+		identity += ":" + QualityAccountIdentity(parent, model)
+	}
+	return identity, nil
+}
+
+func (a *Account) IsQualityPaused() bool {
+	if a == nil {
+		return false
+	}
+	value, _ := a.Extra[AccountQualityPauseKey].(map[string]any)
+	paused, _ := value["paused"].(bool)
+	return paused
+}

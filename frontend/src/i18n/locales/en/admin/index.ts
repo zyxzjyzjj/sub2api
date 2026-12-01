@@ -7,8 +7,10 @@ import settings from './settings'
 import audit from './audit'
 import promptAudit from './promptAudit'
 import plugins from './plugins'
+import accountQuality from './accountQuality'
 
 export default {
+  ...accountQuality,
   ...overview,
   ...channels,
   ...accounts,

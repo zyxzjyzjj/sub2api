@@ -655,6 +655,14 @@ func ProvideGeminiCachedContentService(repo GeminiCachedContentRepository, compa
 	return svc
 }
 
+// ProvideAccountQualityService starts the durable account evaluation queue.
+func ProvideAccountQualityService(repo AccountQualityRepository, accounts AccountRepository, tester *AccountTestService, gateway *OpenAIGatewayService, concurrency *ConcurrencyService) *AccountQualityService {
+	svc := NewAccountQualityService(repo, accounts, tester, gateway)
+	svc.concurrency = concurrency
+	svc.Start()
+	return svc
+}
+
 // ProvideScheduledTestService creates ScheduledTestService.
 func ProvideScheduledTestService(
 	planRepo ScheduledTestPlanRepository,
@@ -977,6 +985,7 @@ var ProviderSet = wire.NewSet(
 	ProvideIdempotencyCoordinator,
 	ProvideSystemOperationLockService,
 	ProvideIdempotencyCleanupService,
+	ProvideAccountQualityService,
 	ProvideScheduledTestService,
 	ProvideScheduledTestRunnerService,
 	NewGroupCapacityService,

@@ -1,0 +1,51 @@
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import AccountQualityView from '../AccountQualityView.vue'
+
+enableAutoUnmount(afterEach)
+const mocks = vi.hoisted(() => ({ list: vi.fn(), state: vi.fn(), run: vi.fn(), savePlan: vi.fn(), getAvailableModels: vi.fn(), error: vi.fn() }))
+vi.mock('@/api/admin/accounts', () => ({ accountsAPI: { list: mocks.list, getAvailableModels: mocks.getAvailableModels } }))
+vi.mock('@/api/admin/accountQuality', () => ({ accountQualityAPI: { state: mocks.state, run: mocks.run, savePlan: mocks.savePlan, metadata: vi.fn().mockResolvedValue(null) } }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: mocks.error, showSuccess: vi.fn() }) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: vi.fn() }) }))
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot/></div>' } }))
+vi.mock('@/components/admin/account/AccountQualityDetails.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('vue-i18n', async importOriginal => ({ ...(await importOriginal<typeof import('vue-i18n')>()), useI18n: () => ({ t: (key: string) => key.split('.').at(-1) }) }))
+
+const state = (id: number) => ({ account_id: id, name: `account-${id}`, platform: 'openai', type: 'oauth', schedulable: true, quality_pause: null, plans: [], runs: [], siwc_bound: false, supports_siwc: true })
+const mountView = () => mount(AccountQualityView, { global: { stubs: { AppLayout: { template: '<div><slot/></div>' }, AccountQualityDetails: true } } })
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.list.mockResolvedValue({ items: [{ id: 1, name: 'account-1' }, { id: 2, name: 'account-2' }], total: 2 })
+  mocks.getAvailableModels.mockResolvedValue([{ id: 'native-alias', display_name: 'Native alias' }])
+  mocks.state.mockImplementation((id: number) => Promise.resolve(state(id)))
+  mocks.run.mockResolvedValue({ id: 10 })
+  mocks.savePlan.mockResolvedValue({ id: 20 })
+})
+
+describe('account quality admin workflow', () => {
+  it('queues the selected logical account and saves the exact custom settings', async () => {
+    const wrapper = mountView(); await flushPromises()
+    const numbers = wrapper.findAll('input[type="number"]')
+    await numbers[1]!.setValue(420)
+    await numbers[2]!.setValue(3)
+    await wrapper.findAll('form')[1]!.trigger('submit'); await flushPromises()
+    expect(mocks.run).toHaveBeenCalledWith(1, expect.objectContaining({ model: 'native-alias', timeout_seconds: 420, failure_threshold: 3, stop_on_failure: true }))
+    await numbers[3]!.setValue(17)
+    await wrapper.findAll('form')[2]!.trigger('submit'); await flushPromises()
+    expect(mocks.savePlan).toHaveBeenCalledWith(1, expect.objectContaining({ interval_minutes: 17, enabled: true, spec: expect.objectContaining({ timeout_seconds: 420, failure_threshold: 3 }) }), undefined)
+  })
+  it('ignores stale account responses and preserves unsaved settings', async () => {
+    let resolveFirst: (value: unknown) => void = () => {}
+    mocks.state.mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
+    const wrapper = mountView(); await flushPromises()
+    const model = wrapper.find('input[list="quality-models"]'); await model.setValue('unsaved-custom-model')
+    await wrapper.findAll('li button')[1]!.trigger('click'); await flushPromises()
+    resolveFirst(state(1)); await flushPromises()
+    expect(wrapper.text()).toContain('account-2')
+    expect((wrapper.find('input[list="quality-models"]').element as HTMLInputElement).value).toBe('unsaved-custom-model')
+    await wrapper.findAll('form')[1]!.trigger('submit'); await flushPromises()
+    expect(mocks.run).toHaveBeenCalledWith(2, expect.objectContaining({ model: 'unsaved-custom-model' }))
+  })
+})

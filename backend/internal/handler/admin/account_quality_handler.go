@@ -1,0 +1,234 @@
+package admin
+
+import (
+	"database/sql"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/accountquality"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/accountquality/fingerprint"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+)
+
+func (h *AccountHandler) SetAccountQualityService(s *service.AccountQualityService) {
+	h.qualityService = s
+}
+
+func (h *AccountHandler) qualityAccount(c *gin.Context) (int64, bool) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "Invalid account ID")
+		return 0, false
+	}
+	account, err := h.adminService.GetAccount(c.Request.Context(), id)
+	if err != nil || account == nil {
+		response.NotFound(c, "Account not found")
+		return 0, false
+	}
+	if principal := adminaccess.RestrictedFromContext(c.Request.Context()); principal != nil {
+		permission := "accounts.quality.manage"
+		if c.Request.Method == http.MethodGet {
+			permission = "accounts.quality.read"
+		}
+		if !principal.Policy.AllowsAccount(permission, adminaccess.Account{ID: id, GroupIDs: account.GroupIDs, Type: account.Type, Platform: account.Platform}) {
+			response.NotFound(c, "Account not found")
+			return 0, false
+		}
+	}
+	if h.qualityService == nil {
+		response.InternalError(c, "Account quality evaluation is unavailable")
+		return 0, false
+	}
+	return id, true
+}
+
+func (h *AccountHandler) scopedAdminQuality(c *gin.Context) {
+	principal := adminaccess.RestrictedFromContext(c.Request.Context())
+	if principal == nil || !adminaccess.RouteAllowed(principal.Policy, c.Request.Method, c.FullPath()) {
+		response.Error(c, http.StatusForbidden, "Quality test permission is required")
+		return
+	}
+	base := "/api/v1/admin/accounts"
+	switch c.Request.Method + " " + c.FullPath() {
+	case "GET " + base + "/quality/metadata":
+		h.QualityMetadata(c)
+	case "GET " + base + "/:id/quality":
+		h.QualityState(c)
+	case "GET " + base + "/:id/quality/runs/:runID":
+		h.QualityDetail(c)
+	case "POST " + base + "/:id/quality/run":
+		h.QualityRun(c)
+	case "POST " + base + "/:id/quality/cancel":
+		h.QualityCancel(c)
+	case "POST " + base + "/:id/quality/resume":
+		h.QualityResume(c)
+	case "DELETE " + base + "/:id/quality/history":
+		h.QualityClear(c)
+	case "POST " + base + "/:id/quality/runs/:runID/review":
+		h.QualityReview(c)
+	case "POST " + base + "/:id/quality/plans", "PUT " + base + "/:id/quality/plans/:planID":
+		h.QualitySavePlan(c)
+	case "DELETE " + base + "/:id/quality/plans/:planID":
+		h.QualityDeletePlan(c)
+	default:
+		response.Error(c, http.StatusForbidden, "Quality test route is not permitted")
+	}
+}
+
+func (h *AccountHandler) QualityMetadata(c *gin.Context) {
+	response.Success(c, gin.H{"candy_prompt": accountquality.CandyPrompt, "variants": accountquality.Variants, "detector_revision": fingerprint.Revision, "fingerprint_license": fingerprint.License, "tests": []string{"candy", "fingerprint", "pelican", "siwc"}})
+}
+func (h *AccountHandler) QualityState(c *gin.Context) {
+	id, ok := h.qualityAccount(c)
+	if !ok {
+		return
+	}
+	value, err := h.qualityService.Snapshot(c.Request.Context(), id, c.Query("test"))
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, value)
+}
+func (h *AccountHandler) QualityRun(c *gin.Context) {
+	id, ok := h.qualityAccount(c)
+	if !ok {
+		return
+	}
+	var spec accountquality.Request
+	if err := c.ShouldBindJSON(&spec); err != nil {
+		response.BadRequest(c, "Invalid evaluation request")
+		return
+	}
+	value, err := h.qualityService.Run(c.Request.Context(), id, spec)
+	if errors.Is(err, sql.ErrNoRows) {
+		response.Error(c, http.StatusConflict, "This account already has a queued or running evaluation")
+		return
+	}
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	response.Success(c, value)
+}
+func (h *AccountHandler) QualityDetail(c *gin.Context) {
+	id, ok := h.qualityAccount(c)
+	if !ok {
+		return
+	}
+	runID, err := strconv.ParseInt(c.Param("runID"), 10, 64)
+	if err != nil || runID <= 0 {
+		response.BadRequest(c, "Invalid run ID")
+		return
+	}
+	value, err := h.qualityService.Detail(c.Request.Context(), id, runID)
+	if err != nil {
+		response.NotFound(c, "Evaluation result not found")
+		return
+	}
+	response.Success(c, value)
+}
+func (h *AccountHandler) QualityCancel(c *gin.Context) {
+	id, ok := h.qualityAccount(c)
+	if !ok {
+		return
+	}
+	if err := h.qualityService.Cancel(c.Request.Context(), id); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"cancelled": true})
+}
+func (h *AccountHandler) QualityResume(c *gin.Context) {
+	id, ok := h.qualityAccount(c)
+	if !ok {
+		return
+	}
+	if err := h.qualityService.Resume(c.Request.Context(), id); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"restored": true})
+}
+func (h *AccountHandler) QualityClear(c *gin.Context) {
+	id, ok := h.qualityAccount(c)
+	if !ok {
+		return
+	}
+	if err := h.qualityService.ClearHistory(c.Request.Context(), id, c.Query("test")); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"cleared": true})
+}
+func (h *AccountHandler) QualitySavePlan(c *gin.Context) {
+	id, ok := h.qualityAccount(c)
+	if !ok {
+		return
+	}
+	var plan service.AccountQualityPlan
+	if err := c.ShouldBindJSON(&plan); err != nil {
+		response.BadRequest(c, "Invalid schedule request")
+		return
+	}
+	plan.AccountID = id
+	plan.ID = 0
+	if value := c.Param("planID"); value != "" {
+		parsed, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || parsed <= 0 {
+			response.BadRequest(c, "Invalid schedule ID")
+			return
+		}
+		plan.ID = parsed
+	}
+	result, err := h.qualityService.SavePlan(c.Request.Context(), plan)
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	response.Success(c, result)
+}
+func (h *AccountHandler) QualityDeletePlan(c *gin.Context) {
+	id, ok := h.qualityAccount(c)
+	if !ok {
+		return
+	}
+	planID, err := strconv.ParseInt(c.Param("planID"), 10, 64)
+	if err != nil || planID <= 0 {
+		response.BadRequest(c, "Invalid schedule ID")
+		return
+	}
+	if err = h.qualityService.DeletePlan(c.Request.Context(), id, planID); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"deleted": true})
+}
+func (h *AccountHandler) QualityReview(c *gin.Context) {
+	id, ok := h.qualityAccount(c)
+	if !ok {
+		return
+	}
+	runID, err := strconv.ParseInt(c.Param("runID"), 10, 64)
+	if err != nil || runID <= 0 {
+		response.BadRequest(c, "Invalid run ID")
+		return
+	}
+	var body struct {
+		Passed *bool  `json:"passed"`
+		Reason string `json:"reason"`
+	}
+	if c.ShouldBindJSON(&body) != nil || body.Passed == nil {
+		response.BadRequest(c, "Provide an explicit review verdict")
+		return
+	}
+	if err = h.qualityService.Review(c.Request.Context(), id, runID, *body.Passed, body.Reason); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	response.Success(c, gin.H{"reviewed": true})
+}

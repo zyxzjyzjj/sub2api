@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/accountquality"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -451,6 +452,9 @@ func (s *AntigravityGatewayService) TestConnectionWithPrompt(ctx context.Context
 		requestedModel: modelID,
 		handleError:    testConnectionHandleError,
 	}
+	if qualityCallFrom(ctx) != nil {
+		p.httpUpstream = &qualityHTTPUpstream{HTTPUpstream: s.httpUpstream}
+	}
 
 	result, err := s.antigravityRetryLoop(p)
 	if err != nil {
@@ -467,7 +471,14 @@ func (s *AntigravityGatewayService) TestConnectionWithPrompt(ctx context.Context
 	}
 	defer func() { _ = result.resp.Body.Close() }()
 
-	respBody, err := io.ReadAll(io.LimitReader(result.resp.Body, s.upstreamErrorBodyReadLimit()))
+	readLimit := s.upstreamErrorBodyReadLimit()
+	if qualityCallFrom(ctx) != nil {
+		readLimit = accountquality.MaxOutputBytes + 1
+	}
+	respBody, err := io.ReadAll(io.LimitReader(result.resp.Body, readLimit))
+	if qualityCallFrom(ctx) != nil && len(respBody) > accountquality.MaxOutputBytes {
+		return nil, errors.New("evaluation response exceeds 8 MiB")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("读取响应失败: %w", err)
 	}

@@ -20,6 +20,9 @@ type permissionDefinition struct {
 // 接口按方法和 Gin 完整路径精确登记；新增接口不会继承同目录权限。
 // 全站权限与账户规则独立，选中分组绝不会隐式授予全站操作。
 var definitions = []permissionDefinition{
+	{Permission{"accounts.quality.read", "读取账号质量检测、历史与巡检计划", "账户", "account"}, []string{"GET /accounts/:id/quality", "GET /accounts/:id/quality/runs/:runID"}},
+	{Permission{"accounts.quality.manage", "执行质量检测、配置定时巡检与账号暂停恢复", "账户", "account"}, []string{"POST /accounts/:id/quality/run", "POST /accounts/:id/quality/cancel", "POST /accounts/:id/quality/resume", "DELETE /accounts/:id/quality/history", "POST /accounts/:id/quality/runs/:runID/review", "POST /accounts/:id/quality/plans", "PUT /accounts/:id/quality/plans/:planID", "DELETE /accounts/:id/quality/plans/:planID"}},
+	{Permission{"accounts.quality.metadata", "读取质量检测题目与参考库元数据", "账户", "global"}, []string{"GET /accounts/quality/metadata"}},
 	{Permission{"accounts.identity.read", "读取账户邮箱、套餐及创建时间（不含令牌）", "账户", "account"}, []string{"GET /accounts/:id"}},
 	{Permission{"accounts.usage.read", "读取及主动刷新授权账户额度与快照", "账户", "account"}, []string{"GET /accounts/:id/usage", "POST /accounts/usage/batch"}},
 	{Permission{"accounts.stats.read", "读取账户用量与费用统计", "账户", "account"}, []string{"GET /accounts/:id/today-stats", "POST /accounts/today-stats/batch", "GET /accounts/:id/stats"}},

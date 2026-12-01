@@ -26,9 +26,18 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 	account *Account,
 	useTLSFallback bool,
 ) (*http.Response, error) {
-	if s.pluginManager != nil {
+	quality := qualityCallFrom(request.Context())
+	if quality != nil {
+		if err := quality.patch(request); err != nil {
+			return nil, err
+		}
+	}
+	if s.pluginManager != nil && (quality == nil || !quality.turn.SIWC) {
 		response, handled, err := s.pluginManager.RoundTripOpenAIOAuth(request.Context(), request, proxyURL, account)
 		if handled {
+			if quality != nil && response != nil {
+				quality.observeHTTP(response)
+			}
 			return response, err
 		}
 	}

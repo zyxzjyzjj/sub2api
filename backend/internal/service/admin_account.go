@@ -1397,6 +1397,24 @@ func (s *adminServiceImpl) SetAccountError(ctx context.Context, id int64, errorM
 }
 
 func (s *adminServiceImpl) SetAccountSchedulable(ctx context.Context, id int64, schedulable bool) (*Account, error) {
+	if schedulable {
+		account, err := s.accountRepo.GetByID(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if account.IsQualityPaused() {
+			recovery, ok := s.accountRepo.(interface {
+				ResumeQualityAccount(context.Context, int64) error
+			})
+			if !ok {
+				return nil, errors.New("quality pause recovery is unavailable")
+			}
+			if err := recovery.ResumeQualityAccount(ctx, id); err != nil {
+				return nil, err
+			}
+			return s.accountRepo.GetByID(ctx, id)
+		}
+	}
 	if err := s.accountRepo.SetSchedulable(ctx, id, schedulable); err != nil {
 		return nil, err
 	}
