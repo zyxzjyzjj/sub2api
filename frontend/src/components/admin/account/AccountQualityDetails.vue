@@ -22,6 +22,7 @@
         </details>
         <div v-if="result.attribution" class="space-y-2">
           <h4 class="text-sm font-semibold">{{ q('attribution') }}</h4>
+          <p v-if="result.expected_model" class="text-xs text-gray-500">{{ q('expectedModel') }}: {{ result.expected_model }}</p>
           <p class="text-sm">{{ q('matchedModel') }}: <strong>{{ result.attribution.prediction_name || result.attribution.prediction }}</strong> · {{ percent(result.attribution.probability) }} · {{ result.attribution.used_outputs }}/{{ result.samples?.length ?? '—' }}</p>
           <div class="max-h-64 overflow-auto rounded-lg border border-gray-200 dark:border-dark-600">
             <table class="w-full text-left text-xs">
@@ -34,7 +35,7 @@
           <summary class="cursor-pointer text-sm font-medium">{{ q('samples') }} ({{ result.samples.length }})</summary>
           <details v-for="(sample, sampleIndex) in result.samples" :key="sampleIndex" class="mt-2 rounded-lg border border-gray-200 p-3 text-xs dark:border-dark-600">
             <summary class="cursor-pointer">{{ sampleIndex + 1 }} · {{ sample.parsed_numbers }}/{{ sample.expected_count }} · {{ q(sample.accepted ? 'passed' : 'error') }} · {{ sample.attempts }} {{ q('attempts') }}</summary>
-            <pre class="mt-3 whitespace-pre-wrap break-words">{{ sample.prompt }}</pre>
+            <pre class="mt-3 whitespace-pre-wrap break-words">{{ sample.instructions }}{{ sample.instructions ? '\n\n' : '' }}{{ sample.prompt }}</pre>
             <pre class="mt-3 max-h-60 overflow-auto whitespace-pre-wrap break-words">{{ sample.error || sample.text }}</pre>
           </details>
         </details>

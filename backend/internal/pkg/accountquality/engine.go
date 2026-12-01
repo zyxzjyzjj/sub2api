@@ -180,6 +180,7 @@ type Result struct {
 	Attribution      *fingerprint.Attribution `json:"attribution,omitempty"`
 	Samples          []Sample                 `json:"samples,omitempty"`
 	DetectorRevision string                   `json:"detector_revision,omitempty"`
+	ExpectedModel    string                   `json:"expected_model,omitempty"`
 }
 
 func Evaluate(ctx context.Context, request Request, execute Executor) (result Result) {
@@ -367,6 +368,7 @@ func evaluateFingerprint(ctx context.Context, request Request, execute Executor)
 	if expected == "" {
 		expected = CanonicalModel(request.Model)
 	}
+	result.ExpectedModel = expected
 	if !slices.ContainsFunc(a.Results, func(c fingerprint.Candidate) bool { return CanonicalModel(c.Model) == expected }) {
 		return result
 	}

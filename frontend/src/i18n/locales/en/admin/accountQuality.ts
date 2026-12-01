@@ -1,5 +1,6 @@
 export default {
   accountQuality: {
+    expectedModel: 'Reference model after account mapping',
     cancelSelected: 'Cancel selected tests',
     defaultEffort: 'Provider default (no override)', original: 'Original animation', allInOne: 'All-in-one SVG',
     deselect: 'Clear selection', partialUsage: 'Partial usage; some requests did not report tokens',

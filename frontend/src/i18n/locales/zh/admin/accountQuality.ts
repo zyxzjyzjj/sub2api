@@ -1,5 +1,6 @@
 export default {
   accountQuality: {
+    expectedModel: '账号映射后的待核对模型',
     cancelSelected: '取消所选账号测试',
     defaultEffort: '模型默认（不覆盖）', original: '原版动画', allInOne: '多合一 SVG',
     deselect: '取消选择', partialUsage: '部分用量：有请求未报告 Token',

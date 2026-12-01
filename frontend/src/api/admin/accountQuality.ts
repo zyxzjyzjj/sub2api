@@ -16,6 +16,7 @@ export interface QualityRequest {
   retest_paused: boolean
 }
 export interface QualitySample {
+  instructions?: string
   prompt: string
   text?: string
   error?: string
@@ -55,6 +56,7 @@ export interface QualityResult {
   usage_reported_requests: number
   reasoning_reported_requests: number
   attribution?: QualityAttribution
+  expected_model?: string
   samples?: QualitySample[]
 }
 export interface QualityOutcome {
