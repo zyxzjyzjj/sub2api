@@ -86,6 +86,9 @@ func QualityAccountIdentity(account *Account, model string) string {
 		identity[key] = account.Credentials[key]
 	}
 	identity["principal"] = qualityTokenPrincipal(qualityString(account.Credentials["access_token"]))
+	if account.Proxy != nil {
+		identity["proxy_identity"] = fmt.Sprintf("%x", sha256.Sum256([]byte(account.Proxy.URL())))
+	}
 	if siwc, ok := account.Credentials["siwc"].(map[string]any); ok {
 		identity["siwc"] = map[string]any{"client_id": siwc["client_id"], "principal": qualityTokenPrincipal(qualityString(siwc["access_token"]))}
 	}

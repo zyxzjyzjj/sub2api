@@ -132,7 +132,7 @@ func (s *AccountQualityService) run(job AccountQualityRun) {
 		outcome.Message = "Account is unavailable"
 		return
 	}
-	if !account.IsActive() || (!account.IsSchedulable() && !(job.Spec.RetestPaused && account.IsQualityPaused())) {
+	if !account.IsActive() || (!account.IsSchedulable() && (!job.Spec.RetestPaused || !account.IsQualityPaused())) {
 		outcome.Status = "skipped"
 		outcome.Message = "Account is disabled, paused, cooling down or out of quota"
 		return
@@ -193,6 +193,11 @@ func (s *AccountQualityService) run(job AccountQualityRun) {
 		outcome.Results = append(outcome.Results, result)
 		outcome.Status = result.Status
 		if result.Passed == nil {
+			consecutive = 0
+			outcome.ConfirmedFailure = false
+			if (result.Status == "review" || result.Status == "inconclusive") && index+1 < job.Spec.Runs {
+				continue
+			}
 			break
 		}
 		if *result.Passed {
@@ -228,7 +233,7 @@ func (s *AccountQualityService) Run(ctx context.Context, accountID int64, spec a
 	if !account.IsActive() {
 		return nil, errors.New("account is inactive")
 	}
-	if !account.IsSchedulable() && !(spec.RetestPaused && account.IsQualityPaused()) {
+	if !account.IsSchedulable() && (!spec.RetestPaused || !account.IsQualityPaused()) {
 		return nil, errors.New("account is paused or unavailable; explicitly enable diagnostic retesting for quality-paused accounts")
 	}
 	run, err := s.repo.Enqueue(ctx, accountID, spec)

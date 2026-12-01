@@ -108,7 +108,7 @@ func (r Request) Validate() error {
 	if r.Runs < 1 || r.Runs > 10 || r.FailureThreshold < 1 || r.FailureThreshold > 5 || r.TimeoutSeconds < 30 || r.TimeoutSeconds > 1800 || r.SampleConcurrency < 1 || r.SampleConcurrency > 3 || r.FingerprintConfidence < 0.5 || r.FingerprintConfidence > 1 {
 		return errors.New("evaluation limits are out of range")
 	}
-	if r.Test == "pelican" && !slices.ContainsFunc(Variants, func(v Variant) bool { return v.ID == r.Variant }) {
+	if !slices.ContainsFunc(Variants, func(v Variant) bool { return v.ID == r.Variant }) {
 		return errors.New("unknown pelican variant")
 	}
 	return nil
@@ -351,7 +351,7 @@ func evaluateFingerprint(ctx context.Context, request Request, execute Executor)
 	wg.Wait()
 	for i, sample := range result.Samples {
 		result.Attempts += sample.Attempts
-		result.Usage.Add(usages[i])
+		result.Add(usages[i])
 	}
 	result.Attribution = fingerprint.Analyze(replies)
 	result.Status = "inconclusive"

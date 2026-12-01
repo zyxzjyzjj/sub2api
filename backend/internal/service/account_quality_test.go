@@ -128,6 +128,19 @@ func TestQualityRunWithoutPausingKeepsRequestedCount(t *testing.T) {
 	require.Len(t, repo.outcome.Results, 3)
 }
 
+func TestQualityRepeatedDrawingsKeepRequestedCount(t *testing.T) {
+	s, repo, up := newQualityFixture()
+	defer s.Stop()
+	up.answers = []string{"```html\n<svg></svg>\n```", "```html\n<svg></svg>\n```"}
+	spec := qualityTestSpec()
+	spec.Test, spec.Runs = "pelican", 2
+	s.run(AccountQualityRun{ID: 1, AccountID: 7, Spec: spec})
+	require.Len(t, up.bodies, 2)
+	require.Len(t, repo.outcome.Results, 2)
+	require.Equal(t, "review", repo.outcome.Status)
+	require.False(t, repo.outcome.ConfirmedFailure)
+}
+
 func TestQualityObserverRejectsTruncatedResponsesAndIgnoresThoughts(t *testing.T) {
 	for _, text := range []string{`{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}`, `{"candidates":[{"finishReason":"MAX_TOKENS"}]}`, `{"choices":[{"finish_reason":"tool_calls"}]}`, `{"type":"response.incomplete"}`} {
 		q := &qualityCall{}
@@ -191,4 +204,12 @@ func TestQualityPauseGateSurvivesSchedulingAndIdentityRefresh(t *testing.T) {
 	a.Extra[AccountQualityPauseKey] = map[string]any{"paused": true, "time": time.Now()}
 	require.False(t, a.IsSchedulable())
 	require.NotEqual(t, before, QualityAccountIdentity(a, "model"))
+}
+
+func TestQualityDiagnosticRedactsNestedCredentials(t *testing.T) {
+	credentials := map[string]any{"api_key": "secret-api-key", "header_overrides": map[string]any{"Authorization": "Bearer override-secret", "Cookie": "session-private"}, "siwc": map[string]any{"access_token": "nested-secret"}}
+	message := redactQualityError("secret-api-key Bearer override-secret session-private nested-secret", credentials)
+	for _, secret := range []string{"secret-api-key", "override-secret", "session-private", "nested-secret"} {
+		require.NotContains(t, message, secret)
+	}
 }

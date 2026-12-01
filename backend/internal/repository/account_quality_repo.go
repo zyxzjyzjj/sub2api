@@ -58,7 +58,7 @@ func (r *accountQualityRepository) Plans(ctx context.Context, accountID int64) (
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []service.AccountQualityPlan{}
 	for rows.Next() {
 		p, err := scanQualityPlan(rows)
@@ -154,7 +154,7 @@ func (r *accountQualityRepository) History(ctx context.Context, accountID int64,
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []service.AccountQualityRun{}
 	for rows.Next() {
 		row, err := scanQualityRun(rows)
@@ -196,13 +196,13 @@ func (r *accountQualityRepository) ScheduleDue(ctx context.Context) error {
 	for rows.Next() {
 		p, e := scanQualityPlan(rows)
 		if e != nil {
-			rows.Close()
+			_ = rows.Close()
 			return e
 		}
 		plans = append(plans, *p)
 	}
 	err = rows.Err()
-	rows.Close()
+	_ = rows.Close()
 	if err != nil {
 		return err
 	}
@@ -226,7 +226,7 @@ func (r *accountQualityRepository) Claim(ctx context.Context, worker string, lim
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := []service.AccountQualityRun{}
 	for rows.Next() {
 		row, e := scanQualityRun(rows)
@@ -250,7 +250,7 @@ func (r *accountQualityRepository) Cancelled(ctx context.Context, worker string)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	ids := []int64{}
 	for rows.Next() {
 		var id int64
@@ -292,27 +292,27 @@ func (r *accountQualityRepository) finish(ctx context.Context, run service.Accou
 		if !rows.Next() {
 			planValid = false
 		} else if e = rows.Scan(&revision, &enabled); e != nil {
-			rows.Close()
+			_ = rows.Close()
 			return false, e
 		} else {
 			planValid = enabled && revision == run.PlanRevision
 		}
 		if e = rows.Err(); e != nil {
-			rows.Close()
+			_ = rows.Close()
 			return false, e
 		}
-		rows.Close()
+		_ = rows.Close()
 	}
 	rows, err := client.QueryContext(txctx, `SELECT `+qualityRunColumns+` FROM account_quality_runs WHERE id=$1 AND account_id=$2 FOR UPDATE`, run.ID, run.AccountID)
 	if err != nil {
 		return false, err
 	}
 	if !rows.Next() {
-		rows.Close()
+		_ = rows.Close()
 		return false, sql.ErrNoRows
 	}
 	stored, err := scanQualityRun(rows)
-	rows.Close()
+	_ = rows.Close()
 	if err != nil {
 		return false, err
 	}
@@ -337,11 +337,11 @@ func (r *accountQualityRepository) finish(ctx context.Context, run service.Accou
 		}
 		var valid bool
 		if !leaseRows.Next() {
-			leaseRows.Close()
+			_ = leaseRows.Close()
 			return false, sql.ErrNoRows
 		}
 		e = leaseRows.Scan(&valid)
-		leaseRows.Close()
+		_ = leaseRows.Close()
 		if e != nil {
 			return false, e
 		}
@@ -365,7 +365,7 @@ func (r *accountQualityRepository) finish(ctx context.Context, run service.Accou
 	for accountRows.Next() {
 		var id int64
 		if err = accountRows.Scan(&id); err != nil {
-			accountRows.Close()
+			_ = accountRows.Close()
 			return false, err
 		}
 		if id == run.AccountID {
@@ -373,7 +373,7 @@ func (r *accountQualityRepository) finish(ctx context.Context, run service.Accou
 		}
 	}
 	err = accountRows.Err()
-	accountRows.Close()
+	_ = accountRows.Close()
 	if err != nil {
 		return false, err
 	}
@@ -397,7 +397,7 @@ func (r *accountQualityRepository) finish(ctx context.Context, run service.Accou
 			planValid = false
 		}
 		e = newer.Err()
-		newer.Close()
+		_ = newer.Close()
 		if e != nil {
 			return false, e
 		}
@@ -486,12 +486,12 @@ func (r *accountQualityRepository) resume(ctx context.Context, client *dbent.Cli
 	for rows.Next() {
 		var id int64
 		if err = rows.Scan(&id); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return err
 		}
 	}
 	err = rows.Err()
-	rows.Close()
+	_ = rows.Close()
 	if err != nil {
 		return err
 	}
@@ -500,7 +500,7 @@ func (r *accountQualityRepository) resume(ctx context.Context, client *dbent.Cli
 		return err
 	}
 	exists := rows.Next()
-	rows.Close()
+	_ = rows.Close()
 	if !exists {
 		return service.ErrAccountNotFound
 	}

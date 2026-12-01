@@ -56,6 +56,10 @@ func (s *AccountTestService) ExecuteQuality(ctx context.Context, accountID int64
 	if account.IsSyntheticUITest() || account.IsTypeSafe() {
 		return accountquality.Reply{}, qualityUnsupported("This account does not expose a real text-generation endpoint")
 	}
+	mappedModel := strings.ToLower(account.GetMappedModel(turn.Model))
+	if isOpenAIImageModel(mappedModel) || isImageGenerationModel(mappedModel) || isGrokVideoGenerationModel(mappedModel) || isGrokImageGenerationModel(mappedModel) || strings.Contains(mappedModel, "embedding") || strings.Contains(mappedModel, "-tts") || strings.Contains(mappedModel, "-audio") || strings.Contains(mappedModel, "-voice") || strings.Contains(mappedModel, "-realtime") {
+		return accountquality.Reply{}, qualityUnsupported("Quality benchmarks require a text-generation model")
+	}
 	credentialAccount := account
 	if account.IsCredentialShadow() {
 		credentialAccount, err = resolveCredentialAccount(ctx, s.accountRepo, account)
@@ -63,7 +67,7 @@ func (s *AccountTestService) ExecuteQuality(ctx context.Context, accountID int64
 			return accountquality.Reply{}, err
 		}
 	}
-	if turn.ContextMode == "codex" && !(credentialAccount.IsOpenAI() && credentialAccount.IsOAuth()) {
+	if turn.ContextMode == "codex" && (!credentialAccount.IsOpenAI() || !credentialAccount.IsOAuth()) {
 		return accountquality.Reply{}, qualityUnsupported("Full Codex context requires an OpenAI OAuth account")
 	}
 	if turn.SIWC {
@@ -117,7 +121,11 @@ func (s *AccountTestService) ExecuteQuality(ctx context.Context, accountID int64
 		if message == "" {
 			message = "Model response was incomplete"
 		}
-		return reply, &accountquality.UpstreamError{Status: call.status, Code: call.code, Message: redactQualityError(message, credentialAccount.Credentials), Retryable: call.status == 408 || call.status >= 500}
+		message = redactQualityError(message, credentialAccount.Credentials)
+		if account.Proxy != nil {
+			message = redactQualityError(message, map[string]any{"password": account.Proxy.Password, "username": account.Proxy.Username})
+		}
+		return reply, &accountquality.UpstreamError{Status: call.status, Code: call.code, Message: message, Retryable: call.status == 408 || call.status >= 500}
 	}
 	return reply, nil
 }
@@ -350,7 +358,7 @@ func (q *qualityCall) event(event TestEvent) {
 			q.err = errors.New("model output exceeds 8 MiB")
 			return
 		}
-		q.text.WriteString(event.Text)
+		_, _ = q.text.WriteString(event.Text)
 	}
 	if event.Type == "test_complete" {
 		q.complete = event.Success
@@ -552,7 +560,7 @@ func (q *qualityCall) observeJSON(data map[string]any) {
 			for _, part := range parts {
 				p, _ := part.(map[string]any)
 				if value, ok := p["text"].(string); ok && text.Len()+len(value) <= accountquality.MaxOutputBytes {
-					text.WriteString(value)
+					_, _ = text.WriteString(value)
 				}
 			}
 		}
@@ -568,7 +576,7 @@ func (q *qualityCall) observeJSON(data map[string]any) {
 				if qualityString(part["type"]) == "text" {
 					value, _ := part["text"].(string)
 					if text.Len()+len(value) <= accountquality.MaxOutputBytes {
-						text.WriteString(value)
+						_, _ = text.WriteString(value)
 					} else {
 						q.err = errors.New("model output exceeds 8 MiB")
 					}
@@ -586,7 +594,7 @@ func (q *qualityCall) appendVisible(text string) {
 		q.err = errors.New("model output exceeds 8 MiB")
 		return
 	}
-	q.visibleText.WriteString(text)
+	_, _ = q.visibleText.WriteString(text)
 }
 
 // Follow the same model-family compatibility rules as native production calls.
@@ -700,7 +708,7 @@ func redactQualityError(message string, credentials map[string]any) string {
 			continue
 		}
 		name := strings.ToLower(key)
-		if strings.Contains(name, "token") || strings.Contains(name, "api_key") || strings.Contains(name, "secret") || strings.Contains(name, "password") {
+		if strings.Contains(name, "token") || strings.Contains(name, "api_key") || strings.Contains(name, "secret") || strings.Contains(name, "password") || strings.Contains(name, "authorization") || strings.Contains(name, "cookie") || strings.Contains(name, "private_key") {
 			if value, ok := value.(string); ok && len(value) >= 6 {
 				message = strings.ReplaceAll(message, value, "[redacted]")
 			}
@@ -724,7 +732,7 @@ func qualityPatchBeforeSigning(req *http.Request) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer copyBody.Close()
+	defer func() { _ = copyBody.Close() }()
 	return io.ReadAll(copyBody)
 }
 

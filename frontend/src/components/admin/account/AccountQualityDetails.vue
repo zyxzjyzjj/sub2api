@@ -5,7 +5,7 @@
       <p v-if="run.result.message" role="status" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ run.result.message }}</p>
       <article v-for="(result, index) in run.result.results || []" :key="index" class="space-y-3 border-t border-gray-200 pt-4 dark:border-dark-600">
         <div class="flex flex-wrap justify-between gap-2 text-sm">
-          <strong>{{ index + 1 }} · {{ q(result.status) }}</strong>
+          <strong>{{ index + 1 }} · {{ q(run.result.reviewed ? run.result.status : result.status) }}</strong>
           <span class="font-mono text-xs text-gray-500">{{ q('attempts') }} {{ result.attempts }} · {{ q('duration') }} {{ (result.duration_ms / 1000).toFixed(1) }} s</span>
         </div>
         <p class="text-xs text-gray-500">
