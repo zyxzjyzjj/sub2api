@@ -92,7 +92,7 @@ func (r *accountQualityRepository) SavePlan(ctx context.Context, p service.Accou
 		if count >= 20 {
 			return nil, errors.New("maximum 20 schedules per account")
 		}
-		created, err := scanQualityPlan(tx.QueryRowContext(ctx, `INSERT INTO account_quality_plans(account_id,spec,enabled,interval_minutes,next_run_at) VALUES($1,$2,$3,$4,NOW()+$4*INTERVAL '1 minute') RETURNING `+qualityPlanColumns, p.AccountID, data, p.Enabled, p.IntervalMinutes))
+		created, err := scanQualityPlan(tx.QueryRowContext(ctx, `INSERT INTO account_quality_plans(account_id,spec,enabled,interval_minutes,next_run_at) VALUES($1,$2,$3,$4::integer,NOW()+$4::integer*INTERVAL '1 minute') RETURNING `+qualityPlanColumns, p.AccountID, data, p.Enabled, p.IntervalMinutes))
 		if err != nil {
 			return nil, err
 		}
@@ -106,7 +106,7 @@ func (r *accountQualityRepository) SavePlan(ctx context.Context, p service.Accou
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	updated, err := scanQualityPlan(tx.QueryRowContext(ctx, `UPDATE account_quality_plans SET spec=$3,enabled=$4,interval_minutes=$5,revision=revision+1,next_run_at=NOW()+$5*INTERVAL '1 minute',updated_at=NOW() WHERE id=$1 AND account_id=$2 RETURNING `+qualityPlanColumns, p.ID, p.AccountID, data, p.Enabled, p.IntervalMinutes))
+	updated, err := scanQualityPlan(tx.QueryRowContext(ctx, `UPDATE account_quality_plans SET spec=$3,enabled=$4,interval_minutes=$5::integer,revision=revision+1,next_run_at=NOW()+$5::integer*INTERVAL '1 minute',updated_at=NOW() WHERE id=$1 AND account_id=$2 RETURNING `+qualityPlanColumns, p.ID, p.AccountID, data, p.Enabled, p.IntervalMinutes))
 	if err != nil {
 		return nil, err
 	}
