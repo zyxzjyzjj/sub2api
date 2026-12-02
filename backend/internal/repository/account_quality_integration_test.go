@@ -217,3 +217,21 @@ func TestAccountQualityShadowPauseIsLocalAndChecksParentIdentity(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, paused)
 }
+
+func TestAccountQualityPauseGateSurvivesRedisSnapshot(t *testing.T) {
+	ctx := context.Background()
+	cache := NewSchedulerCache(testRedis(t))
+	bucket := service.SchedulerBucket{GroupID: 91993, Platform: service.PlatformOpenAI, Mode: service.SchedulerModeSingle}
+	account := service.Account{ID: 91994, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Status: service.StatusActive, Schedulable: true, GroupIDs: []int64{bucket.GroupID}, Extra: map[string]any{
+		service.AccountQualityPauseKey: map[string]any{"paused": true, "run_id": 12},
+	}}
+	token, err := cache.CaptureBucketWriteToken(ctx, bucket)
+	require.NoError(t, err)
+	require.NoError(t, cache.SetSnapshot(ctx, bucket, token, []service.Account{account}))
+	accounts, hit, err := cache.GetSnapshot(ctx, bucket)
+	require.NoError(t, err)
+	require.True(t, hit)
+	require.Len(t, accounts, 1)
+	require.True(t, accounts[0].IsQualityPaused())
+	require.False(t, accounts[0].IsSchedulable(), "slim scheduler metadata must retain the quality pause even when schedulable is true")
+}

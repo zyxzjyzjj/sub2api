@@ -1513,6 +1513,9 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		return nil
 	}
 	keys := []string{
+		// Quality pauses remain an admission gate even if another recovery path
+		// updates the scheduling flag. Preserve it across slim cache snapshots.
+		service.AccountQualityPauseKey,
 		// Anthropic shared-window and Fable-only threshold checks run on this
 		// projection. UpdateExtra refreshes both payloads without a bucket rebuild.
 		"session_window_utilization",

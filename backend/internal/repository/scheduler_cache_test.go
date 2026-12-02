@@ -10,6 +10,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestSchedulerMetadataRetainsQualityPauseGate(t *testing.T) {
+	account := service.Account{ID: 1, Status: service.StatusActive, Schedulable: true, Extra: map[string]any{
+		service.AccountQualityPauseKey:      map[string]any{"paused": true, "run_id": 12},
+		service.AccountQualityLastResultKey: map[string]any{"answer": "detail excluded from scheduling"},
+	}}
+	data, err := json.Marshal(buildSchedulerMetadataAccount(account))
+	require.NoError(t, err)
+	var cached service.Account
+	require.NoError(t, json.Unmarshal(data, &cached))
+	require.True(t, cached.IsQualityPaused())
+	require.False(t, cached.IsSchedulable(), "a generic scheduling flag update must not bypass the quality pause")
+	require.NotContains(t, cached.Extra, service.AccountQualityLastResultKey)
+	account.Extra[service.AccountQualityPauseKey] = map[string]any{"paused": false}
+	restored := buildSchedulerMetadataAccount(account)
+	require.True(t, restored.IsSchedulable())
+}
+
 func TestFilterSchedulerCredentialsKeepsSubscriptionPlanType(t *testing.T) {
 	filtered := filterSchedulerCredentials(map[string]any{
 		"plan_type":     "plus",
