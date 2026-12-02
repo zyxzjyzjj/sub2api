@@ -20,7 +20,7 @@ const spec = (test: QualityRequest['test'] = 'candy'): QualityRequest => ({ test
 const plan = (id = 7, accountID = 1, test: QualityRequest['test'] = 'candy'): QualityPlan => ({ id, account_id: accountID, spec: spec(test), enabled: true, interval_minutes: 17, revision: 1, next_run_at: '2026-12-02T02:00:00Z' })
 const state = (id: number): QualityState => ({ account_id: id, name: `account-${id}`, platform: 'openai', type: 'oauth', schedulable: true, quality_pause: null, plans: structuredClone(stored.get(id) ?? []), runs: [], siwc_bound: false, supports_siwc: true })
 const mountView = () => mount(AccountQualityView)
-const save = async (wrapper: ReturnType<typeof mountView>) => { await wrapper.findAll('form')[1]!.trigger('submit'); await flushPromises() }
+const save = async (wrapper: ReturnType<typeof mountView>) => { await wrapper.get('[data-testid="quality-settings-form"]').trigger('submit'); await flushPromises() }
 const selectTest = async (wrapper: ReturnType<typeof mountView>, test: string) => { await wrapper.findAll('[role="tab"]').find(tab => tab.text() === test)!.trigger('click'); await flushPromises() }
 
 beforeEach(() => {
@@ -29,7 +29,7 @@ beforeEach(() => {
   mocks.list.mockResolvedValue({ items: [{ id: 1, name: 'account-1' }, { id: 2, name: 'account-2' }], total: 2 })
   mocks.getAvailableModels.mockResolvedValue([{ id: 'native-alias', display_name: 'Native alias' }])
   mocks.state.mockImplementation((id: number) => Promise.resolve(state(id)))
-  mocks.run.mockResolvedValue({ id: 10 })
+  mocks.run.mockImplementation((id: number, request: QualityRequest) => Promise.resolve({ id: id * 10, account_id: id, spec: request, state: 'queued', result: { status: '', results: [], confirmed_failure: false }, plan_revision: 0, created_at: '2026-12-02T02:00:00Z' }))
   mocks.savePlan.mockImplementation((id: number, payload: Pick<QualityPlan, 'spec' | 'enabled' | 'interval_minutes'>, planID?: number) => {
     const saved = { ...plan(planID ?? nextID++, id), ...structuredClone(payload) }
     const other = (stored.get(id) ?? []).filter(value => value.id !== saved.id)
@@ -78,14 +78,14 @@ describe('account quality configuration workflow', () => {
     let resolveFirst: (value: QualityState) => void = () => {}
     mocks.state.mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
     const wrapper = mountView(); await flushPromises()
-    await wrapper.findAll('li button')[1]!.trigger('click'); await flushPromises()
+    await wrapper.get('[data-testid="quality-account-2"]').trigger('click'); await flushPromises()
     await wrapper.get('input[list="quality-models"]').setValue('account-2-draft')
     resolveFirst(state(1)); await flushPromises()
     expect(wrapper.text()).toContain('account-2')
     expect((wrapper.get('input[list="quality-models"]').element as HTMLInputElement).value).toBe('account-2-draft')
-    await wrapper.findAll('li button')[0]!.trigger('click'); await flushPromises()
+    await wrapper.get('[data-testid="quality-account-1"]').trigger('click'); await flushPromises()
     expect((wrapper.get('input[list="quality-models"]').element as HTMLInputElement).value).toBe('native-alias')
-    await wrapper.findAll('li button')[1]!.trigger('click'); await flushPromises()
+    await wrapper.get('[data-testid="quality-account-2"]').trigger('click'); await flushPromises()
     expect((wrapper.get('input[list="quality-models"]').element as HTMLInputElement).value).toBe('account-2-draft')
     await save(wrapper)
     expect(mocks.savePlan).toHaveBeenCalledWith(2, expect.objectContaining({ spec: expect.objectContaining({ model: 'account-2-draft' }) }), undefined)
@@ -124,7 +124,7 @@ describe('account quality configuration workflow', () => {
   it('updates matching batch configurations and reports ambiguous accounts without adding duplicates', async () => {
     stored.set(1, [plan()]); stored.set(2, [plan(9, 2), plan(10, 2)])
     const wrapper = mountView(); await flushPromises()
-    for (const checkbox of wrapper.findAll('li input[type="checkbox"]')) await checkbox.setValue(true)
+    for (const checkbox of wrapper.findAll('.quality-account-row > input[type="checkbox"]')) await checkbox.setValue(true)
     await wrapper.get('[data-testid="quality-save-batch"]').trigger('click'); await flushPromises()
     expect(mocks.savePlan).toHaveBeenCalledTimes(1)
     expect(mocks.savePlan.mock.calls[0]![2]).toBe(7)
@@ -134,5 +134,21 @@ describe('account quality configuration workflow', () => {
     await wrapper.get('[data-testid="quality-save-batch"]').trigger('click'); await flushPromises()
     expect(mocks.savePlan).toHaveBeenLastCalledWith(2, expect.anything(), 9)
     expect(stored.get(2)).toHaveLength(1)
+  })
+
+  it('reads only the opened account at mount and bounds polling for submitted batch work', async () => {
+    vi.useFakeTimers()
+    const accounts = Array.from({ length: 8 }, (_, index) => ({ id: index + 1, name: `account-${index + 1}` }))
+    mocks.list.mockResolvedValue({ items: accounts, total: accounts.length })
+    const wrapper = mountView(); await flushPromises()
+    expect(mocks.state).toHaveBeenCalledTimes(1)
+    for (const checkbox of wrapper.findAll('.quality-account-row > input[type="checkbox"]')) await checkbox.setValue(true)
+    await wrapper.get('[data-testid="quality-run-batch"]').trigger('click'); await flushPromises()
+    expect(mocks.run).toHaveBeenCalledTimes(8)
+    const beforePoll = mocks.state.mock.calls.length
+    await vi.advanceTimersByTimeAsync(3000); await flushPromises()
+    expect(mocks.state.mock.calls.length - beforePoll).toBe(4)
+    await vi.advanceTimersByTimeAsync(3000); await flushPromises()
+    expect(mocks.state.mock.calls.length - beforePoll).toBe(8)
   })
 })

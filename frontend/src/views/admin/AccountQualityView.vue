@@ -1,127 +1,145 @@
 <template>
   <AppLayout>
-    <div class="space-y-5">
-      <header class="border-b border-gray-200 pb-4 dark:border-dark-600">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ q('title') }}</h2>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ q('description') }}</p>
+    <div class="quality-theme quality-workspace" data-testid="quality-workspace">
+      <header class="quality-page-title">
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7v10.9M14 6.1V17M16 7V3a1 1 0 0 1 1.7-.7 2.5 2.5 0 0 0 2.2.7 1 1 0 0 1 1.1 1.1 2.5 2.5 0 0 0 .7 2.2A1 1 0 0 1 21 8h-4M16.5 7.5a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l2-2a5 5 0 0 0 0-7M8 17v4a1 1 0 0 1-1.7.7 2.5 2.5 0 0 0-2.2-.7A1 1 0 0 1 3 20a2.5 2.5 0 0 0-.7-2.2A1 1 0 0 1 3 16h4" /></svg>{{ q('pageTitle') }}</h2>
+        <span>{{ q('pageSubtitle') }}</span>
       </header>
-      <div class="grid items-start gap-5 xl:grid-cols-[270px_minmax(0,1fr)]">
-        <aside class="card overflow-hidden">
-          <form class="border-b border-gray-100 p-4 dark:border-dark-600" @submit.prevent="searchAccounts">
-            <label class="text-sm font-semibold" for="quality-search">{{ q('accounts') }}</label>
-            <div class="mt-2 flex gap-1"><input id="quality-search" v-model="search" class="input min-w-0 flex-1" :placeholder="q('search')" /><button class="btn btn-secondary px-2" :aria-label="q('search')">↵</button></div>
-          </form>
-          <div class="flex items-center justify-between px-4 py-3 text-xs text-gray-500">
-            <label class="flex items-center gap-2"><input type="checkbox" :checked="allPageSelected" :disabled="!accounts.length" @change="togglePage" />{{ q('selected', { count: selected.size }) }}</label>
-            <button v-if="selected.size" class="underline" @click="selected = new Set()">{{ q('deselect') }}</button>
-          </div>
-          <p v-if="listLoading" class="px-4 py-3 text-sm text-gray-500">{{ t('common.loading') }}</p>
-          <ul v-else class="max-h-[520px] overflow-y-auto">
-            <li v-for="account in accounts" :key="account.id" :class="['flex gap-2 border-l-2 px-4 py-3', currentID === account.id ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/20' : 'border-transparent hover:bg-gray-50 dark:hover:bg-dark-700']">
-              <input type="checkbox" class="mt-1" :aria-label="`${q('selected', { count: 1 })}: ${account.name}`" :checked="selected.has(account.id)" @change="toggleSelected(account.id)" />
-              <button class="min-w-0 flex-1 text-left" :disabled="busy" :aria-current="currentID === account.id ? 'true' : undefined" @click="selectAccount(account.id)">
-                <span class="block truncate text-sm font-medium">{{ account.name }}</span>
-                <span class="mt-1 block font-mono text-[11px] text-gray-500">#{{ account.id }} · {{ account.platform }} · {{ account.type }}</span>
-              </button>
-            </li>
-          </ul>
-          <p v-if="!listLoading && !accounts.length" class="p-4 text-sm text-gray-500">{{ q('emptyAccounts') }}</p>
-          <div class="flex items-center justify-between border-t border-gray-100 p-3 text-xs dark:border-dark-600">
-            <button class="btn btn-secondary btn-sm" :disabled="page <= 1 || listLoading" @click="page--; loadAccounts()">{{ q('prev') }}</button>
-            <span>{{ q('page', { page }) }}</span>
-            <button class="btn btn-secondary btn-sm" :disabled="page * 20 >= total || listLoading" @click="page++; loadAccounts()">{{ q('next') }}</button>
-          </div>
-        </aside>
 
-        <main class="min-w-0 space-y-5">
-          <section v-if="state" class="flex flex-wrap items-center justify-between gap-3 border-l-4 border-primary-500 bg-gray-50 px-4 py-3 dark:bg-dark-800">
-            <div><p class="text-xs text-gray-500">{{ q('current') }} <span class="font-mono">#{{ state.account_id }}</span></p><h3 class="mt-1 font-semibold">{{ state.name }}</h3></div>
-            <span class="text-xs text-gray-500">{{ state.platform }} · {{ state.type }} · {{ q(state.schedulable && !state.quality_pause?.paused ? 'healthy' : 'disabled') }}</span>
-          </section>
-          <p v-if="loadError" role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950">{{ loadError }}</p>
-          <section v-if="state?.quality_pause?.paused" class="space-y-2 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
-            <strong>{{ q('paused') }}</strong><p>{{ state.quality_pause.reason }} · #{{ state.quality_pause.run_id }}</p>
-            <button class="btn btn-secondary btn-sm" :disabled="busy" @click="resume">{{ q('resume') }}</button>
-          </section>
-          <form ref="settingsForm" class="card" @submit.prevent="saveConfiguration(false)">
-            <div class="flex flex-wrap gap-1 border-b border-gray-100 p-3 dark:border-dark-600" role="tablist" :aria-label="q('title')">
-              <button v-for="test in tests" :key="test" type="button" role="tab" :disabled="busy" :aria-selected="form.test === test" :class="['rounded-lg px-4 py-2 text-sm font-medium', form.test === test ? 'bg-primary-600 text-white' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-dark-700']" @click="selectTest(test)">{{ q(test) }}</button>
-            </div>
-            <fieldset class="min-w-0 space-y-4 p-4 sm:p-5" :disabled="busy || stateLoading || !state">
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <div><h3 class="font-semibold">{{ q('configuration') }} <span v-if="editingPlan" class="font-mono text-xs text-gray-500">#{{ editingPlan }}</span></h3><p class="mt-1 text-xs" :class="dirty ? 'text-amber-700 dark:text-amber-400' : 'text-green-700 dark:text-green-400'" role="status" data-testid="quality-save-status">{{ q(dirty ? 'unsaved' : 'saved') }}</p></div>
-                <button type="submit" class="btn btn-primary" data-testid="quality-save-config">{{ q(busy ? 'saving' : 'saveConfiguration') }}</button>
-              </div>
-              <p class="text-xs leading-relaxed text-gray-500">{{ q('configurationHint') }}</p>
-              <p class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ q('compatibility') }}</p>
-              <p v-if="form.test === 'siwc'" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ q('siwcHint') }} <strong v-if="state && !state.siwc_bound">{{ q('unbound') }}</strong></p>
-              <div class="grid gap-4 md:grid-cols-2">
-                <label class="quality-label">{{ q('model') }}<input v-model.trim="form.model" class="input mt-1 w-full" list="quality-models" required maxlength="200" /><datalist id="quality-models"><option v-for="model in models" :key="model.id" :value="model.id">{{ model.display_name }}</option></datalist></label>
-                <label class="quality-label">{{ q('effort') }}<select v-model="form.effort" class="input mt-1 w-full" :disabled="form.test === 'fingerprint' || form.test === 'siwc'"><option value="none">{{ q('defaultEffort') }}</option><option v-for="effort in efforts" :key="effort" :value="effort">{{ effort }}</option></select></label>
-                <label class="quality-label">{{ q('context') }}<select v-model="form.context_mode" class="input mt-1 w-full" :disabled="form.test === 'siwc'"><option value="auto">{{ q('auto') }}</option><option value="minimal">{{ q('minimalContext') }}</option><option value="codex">{{ q('codexContext') }}</option></select></label>
-                <label v-if="form.test === 'pelican'" class="quality-label">{{ q('variant') }}<select v-model="form.variant" class="input mt-1 w-full"><option value="original">{{ q('original') }}</option><option value="all-in-one">{{ q('allInOne') }}</option></select></label>
-                <label class="quality-label">{{ q('runs') }}<input v-model.number="form.runs" type="number" min="1" max="10" required class="input mt-1 w-full" /></label>
-                <label class="quality-label">{{ q('timeout') }}<input v-model.number="form.timeout_seconds" type="number" min="30" max="1800" required class="input mt-1 w-full" /></label>
-                <label v-if="form.test === 'fingerprint'" class="quality-label">{{ q('sampleConcurrency') }}<input v-model.number="form.sample_concurrency" type="number" min="1" max="3" required class="input mt-1 w-full" /></label>
-                <label v-if="form.test === 'fingerprint'" class="quality-label">{{ q('confidence') }}<input v-model.number="form.fingerprint_confidence" type="number" min="0.5" max="1" step="0.01" required class="input mt-1 w-full" /></label>
-              </div>
-              <div class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-600">
-                <label class="flex items-center gap-2 text-sm font-medium"><input v-model="form.stop_on_failure" type="checkbox" />{{ q('stopOnFailure') }}</label>
-                <label v-if="form.stop_on_failure && form.test !== 'pelican'" class="flex flex-wrap items-center gap-3 text-sm">{{ q('confirmations') }}<input v-model.number="form.failure_threshold" type="number" min="1" max="5" required class="input w-20" /></label>
-                <p class="text-xs leading-relaxed text-gray-500">{{ q('heuristic') }}</p>
-              </div>
-              <div class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-600">
-                <label class="flex items-center gap-2 text-sm font-medium"><input v-model="planEnabled" type="checkbox" data-testid="quality-schedule-enabled" />{{ q('enableSchedule') }}</label>
-                <label class="quality-label">{{ q('interval') }}<input v-model.number="interval" type="number" min="5" max="10080" required class="input mt-1 block w-36" data-testid="quality-interval" /></label>
-                <p class="text-xs leading-relaxed text-gray-500">{{ q('scheduleHint') }}</p>
-              </div>
-              <details v-if="prompt" class="text-xs"><summary class="cursor-pointer text-gray-500">{{ q('prompt') }}</summary><pre class="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-3 dark:bg-dark-800">{{ prompt }}</pre></details>
-              <label class="flex items-center gap-2 text-sm"><input v-model="form.retest_paused" type="checkbox" />{{ q('retestPaused') }}</label>
-              <p class="text-xs text-gray-500">{{ q('quota') }}</p>
-              <div class="flex flex-wrap gap-2 border-t border-gray-100 pt-4 dark:border-dark-600">
-                <button type="button" class="btn btn-secondary" :disabled="busy || !selected.size" data-testid="quality-save-batch" @click="saveConfiguration(true)">{{ q('saveBatchConfigurations') }}</button>
-                <button type="button" class="btn btn-secondary" :disabled="busy || !state || active" data-testid="quality-run" @click="runTests(false)">{{ q('run') }}</button>
-                <button type="button" class="btn btn-secondary" :disabled="busy || !selected.size" @click="runTests(true)">{{ q('runBatch', { count: selected.size }) }}</button>
-                <button v-if="selected.size" type="button" class="btn btn-secondary" :disabled="busy" @click="cancelSelected">{{ q('cancelSelected') }}</button>
-                <button v-if="active" type="button" class="btn btn-secondary" :disabled="busy" @click="cancel">{{ q('cancel') }}</button>
-              </div>
-            </fieldset>
-          </form>
-          <section v-if="batchReport.length" class="card p-4 text-sm" aria-live="polite"><ul class="max-h-48 space-y-1 overflow-auto"><li v-for="line in batchReport" :key="line">{{ line }}</li></ul></section>
-
-          <section class="card space-y-4 p-4 sm:p-5">
-            <div class="flex flex-wrap items-center justify-between gap-3"><h3 class="font-semibold">{{ q('savedConfigurations') }}</h3><button class="btn btn-secondary btn-sm" :disabled="busy || !state || stateLoading" data-testid="quality-new-config" @click="newConfiguration">{{ q('newConfiguration') }}</button></div>
-            <p class="text-xs text-gray-500">{{ q('savedConfigurationsHint') }}</p>
-            <div v-if="state?.plans.length" class="divide-y divide-gray-100 dark:divide-dark-600">
-              <div v-for="plan in state.plans" :key="plan.id" class="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                <div><p><span class="font-mono text-xs text-gray-500">#{{ plan.id }}</span> {{ q(plan.spec.test) }} · {{ plan.spec.model }} <span v-if="editingPlan === plan.id" class="ml-2 text-xs text-primary-600 dark:text-primary-400">{{ q('currentConfiguration') }}</span></p><p class="mt-1 text-xs text-gray-500">{{ q(plan.enabled ? 'scheduleEnabled' : 'scheduleDisabled') }} · {{ plan.interval_minutes }} min<span v-if="plan.enabled"> · {{ q('nextRun') }} {{ formatTime(plan.next_run_at) }}</span></p></div>
-                <div class="flex gap-2"><button class="btn btn-secondary btn-sm" :disabled="busy" @click="editPlan(plan)">{{ q('editPlan') }}</button><button class="btn btn-secondary btn-sm" :disabled="busy" @click="deletePlan(plan.id)">{{ q('deletePlan') }}</button></div>
-              </div>
-            </div>
-            <p v-else class="text-sm text-gray-500">{{ q('noConfigurations') }}</p>
-          </section>
-
-          <section class="card overflow-hidden">
-            <div class="flex flex-wrap items-center justify-between gap-2 p-4"><h3 class="font-semibold">{{ q('history') }} · {{ q(form.test) }}</h3><button class="btn btn-secondary btn-sm" :disabled="busy || !state" @click="clearHistory">{{ q('clear') }}</button></div>
-            <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-gray-50 text-xs text-gray-500 dark:bg-dark-800"><tr><th class="p-3">{{ q('time') }}</th><th class="p-3">{{ q('model') }}</th><th class="p-3">{{ q('source') }}</th><th class="p-3">{{ q('result') }}</th><th class="p-3"><span class="sr-only">{{ q('details') }}</span></th></tr></thead><tbody>
-              <tr v-for="run in filteredRuns" :key="run.id" class="border-t border-gray-100 dark:border-dark-600"><td class="whitespace-nowrap p-3 text-xs">{{ formatTime(run.created_at) }}</td><td class="p-3 font-mono text-xs">{{ run.spec.model }}</td><td class="p-3 text-xs">{{ q(run.plan_revision ? 'scheduled' : 'manual') }}</td><td class="p-3"><span :class="statusClass(run)">{{ q(run.state === 'completed' ? run.result.status : run.state) }}</span><span v-if="run.paused_account" class="ml-2 text-xs text-red-600">{{ q('paused') }}</span></td><td class="p-3"><button class="btn btn-secondary btn-sm" :disabled="busy" @click="openDetails(run)">{{ q('details') }}</button></td></tr>
-              <tr v-if="!filteredRuns.length"><td colspan="5" class="p-6 text-center text-sm text-gray-500">{{ stateLoading ? t('common.loading') : q('noHistory') }}</td></tr>
-            </tbody></table></div>
-          </section>
-          <details v-if="metadata" class="text-xs text-gray-500"><summary class="cursor-pointer">{{ q('fingerprintSource') }}</summary><p class="my-2 break-all font-mono">{{ metadata.detector_revision }}</p><pre class="max-h-48 overflow-auto whitespace-pre-wrap">{{ metadata.fingerprint_license }}</pre></details>
-        </main>
+      <div class="quality-navigation quality-card">
+        <div class="quality-tabs" role="tablist" :aria-label="q('title')">
+          <button v-for="test in tests" :id="`quality-tab-${test}`" :key="test" type="button" role="tab" :disabled="busy" :aria-selected="form.test === test" :aria-controls="`quality-panel-${test}`" :tabindex="form.test === test ? 0 : -1" @click="selectTest(test)" @keydown="navigateTests($event, test)">{{ q(test) }}</button>
+        </div>
+        <div class="quality-page-actions">
+          <button type="button" :disabled="busy || !state || !filteredRuns.length" :title="q('clear')" :aria-label="q('clear')" @click="clearHistory"><Icon name="trash" size="sm" aria-hidden="true" /></button>
+          <button type="button" :disabled="busy || listLoading || stateLoading" :title="q('refresh')" :aria-label="q('refresh')" @click="refreshPage"><Icon name="refresh" size="sm" :class="{ 'quality-spin': listLoading || stateLoading }" aria-hidden="true" /></button>
+        </div>
       </div>
+
+      <section :id="`quality-panel-${form.test}`" role="tabpanel" :aria-labelledby="`quality-tab-${form.test}`">
+        <div class="quality-intro">
+          <p v-if="form.test === 'candy'">{{ q('candyIntro') }} <b class="quality-mono">21</b> {{ q('candyIntroEnd') }}</p>
+          <p v-else>{{ q(`${form.test}Intro`) }}</p>
+          <details v-if="prompt" class="quality-prompt"><summary><Icon name="chevronRight" size="xs" class="quality-chevron" aria-hidden="true" />{{ q('prompt') }}</summary><pre>{{ prompt }}</pre></details>
+        </div>
+
+        <p v-if="loadError" role="alert" class="quality-notice bad">{{ loadError }}</p>
+        <div v-if="state?.quality_pause?.paused" class="quality-notice bad quality-pause-notice">
+          <div><strong><Icon name="ban" size="sm" aria-hidden="true" />{{ q('paused') }}</strong><p>{{ state.quality_pause.reason }} · #{{ state.quality_pause.run_id }}</p></div>
+          <button type="button" class="quality-button ghost" :disabled="busy" @click="resume">{{ q('resume') }}</button>
+        </div>
+
+        <form ref="settingsForm" class="quality-card quality-config" data-testid="quality-settings-form" @submit.prevent="saveConfiguration(false)">
+          <div class="quality-section-head">
+            <div class="quality-heading"><Icon name="cog" size="sm" aria-hidden="true" /><h3>{{ q('settingsTitle') }}</h3><span class="quality-save-note" :class="{ dirty }" role="status" data-testid="quality-save-status"><span aria-hidden="true"></span>{{ q(dirty ? 'unsaved' : 'saved') }}</span></div>
+            <button type="submit" class="quality-button" :disabled="busy || stateLoading || !state" data-testid="quality-save-config"><Icon name="check" size="sm" aria-hidden="true" />{{ q(busy ? 'saving' : 'saveConfiguration') }}</button>
+          </div>
+          <fieldset class="quality-config-body" :disabled="busy || stateLoading || !state">
+            <div class="quality-config-target">
+              <label><span>{{ q('current') }}</span><select :value="currentID ?? ''" :aria-label="q('current')" @change="selectAccount(Number(($event.target as HTMLSelectElement).value))"><option v-if="!accounts.some(account => account.id === currentID) && state" :value="state.account_id">{{ state.name }}</option><option v-for="account in accounts" :key="account.id" :value="account.id">{{ account.name }}</option></select></label>
+              <span class="quality-tag">{{ state?.platform ?? '—' }} · {{ state?.type ?? '—' }}</span>
+              <span v-if="editingPlan" class="quality-muted quality-mono">{{ q('configuration') }} #{{ editingPlan }}</span>
+            </div>
+            <div class="quality-options">
+              <label class="quality-toggle"><input v-model="planEnabled" type="checkbox" data-testid="quality-schedule-enabled" /><span>{{ q('enableSchedule') }}</span></label>
+              <label><input v-model="form.stop_on_failure" type="checkbox" />{{ q('stopOnFailure') }}</label>
+            </div>
+            <div class="quality-fields">
+              <label class="quality-field quality-model-field"><span>{{ q('model') }}</span><input v-model.trim="form.model" list="quality-models" required maxlength="200" :placeholder="q('modelPlaceholder')" /><datalist id="quality-models"><option v-for="model in models" :key="model.id" :value="model.id">{{ model.display_name }}</option></datalist></label>
+              <label class="quality-field"><span>{{ q('effort') }}</span><select v-model="form.effort" :disabled="form.test === 'fingerprint' || form.test === 'siwc'"><option value="none">{{ q('defaultEffort') }}</option><option v-for="effort in efforts" :key="effort" :value="effort">{{ effort }}</option></select></label>
+              <label class="quality-field"><span>{{ q('runsShort') }}</span><input v-model.number="form.runs" type="number" min="1" max="10" required /></label>
+              <label class="quality-field"><span>{{ q('interval') }}</span><input v-model.number="interval" type="number" min="5" max="10080" required data-testid="quality-interval" /></label>
+              <label class="quality-field"><span>{{ q('timeoutShort') }}</span><input v-model.number="form.timeout_seconds" type="number" min="30" max="1800" required /></label>
+              <label v-if="form.stop_on_failure && form.test !== 'pelican'" class="quality-field"><span>{{ q('confirmationsShort') }}</span><input v-model.number="form.failure_threshold" type="number" min="1" max="5" required /></label>
+            </div>
+            <details class="quality-advanced">
+              <summary><Icon name="chevronRight" size="xs" class="quality-chevron" aria-hidden="true" />{{ q('advancedSettings') }}</summary>
+              <div class="quality-advanced-body">
+                <div class="quality-fields quality-advanced-fields">
+                  <label class="quality-field"><span>{{ q('context') }}</span><select v-model="form.context_mode" :disabled="form.test === 'siwc'"><option value="auto">{{ q('auto') }}</option><option value="minimal">{{ q('minimalContext') }}</option><option value="codex">{{ q('codexContext') }}</option></select></label>
+                  <label v-if="form.test === 'pelican'" class="quality-field"><span>{{ q('variant') }}</span><select v-model="form.variant"><option value="original">{{ q('original') }}</option><option value="all-in-one">{{ q('allInOne') }}</option></select></label>
+                  <template v-if="form.test === 'fingerprint'"><label class="quality-field"><span>{{ q('sampleConcurrency') }}</span><input v-model.number="form.sample_concurrency" type="number" min="1" max="3" required /></label><label class="quality-field"><span>{{ q('confidence') }}</span><input v-model.number="form.fingerprint_confidence" type="number" min="0.5" max="1" step="0.01" required /></label></template>
+                </div>
+                <label class="quality-retest"><input v-model="form.retest_paused" type="checkbox" />{{ q('retestPaused') }}</label>
+                <p>{{ q('compatibility') }}</p><p>{{ q('heuristic') }}</p>
+              </div>
+            </details>
+            <p v-if="form.test === 'siwc'" class="quality-notice warn">{{ q('siwcHint') }} <strong v-if="state && !state.siwc_bound">{{ q('unbound') }}</strong></p>
+          </fieldset>
+          <div class="quality-config-footer">
+            <p>{{ q('saveHintShort') }}</p>
+            <button type="button" class="quality-button ghost" :disabled="busy || stateLoading || !state || !selected.size" data-testid="quality-save-batch" @click="saveConfiguration(true)"><Icon name="copy" size="xs" aria-hidden="true" />{{ q('saveBatchConfigurations') }}</button>
+          </div>
+        </form>
+
+        <details class="quality-saved-configs">
+          <summary><Icon name="chevronRight" size="xs" class="quality-chevron" aria-hidden="true" />{{ q('savedConfigurations') }} <span class="quality-count">{{ state?.plans.length ?? 0 }}</span></summary>
+          <div class="quality-saved-body quality-card">
+            <div class="quality-section-head"><p>{{ q('savedConfigurationsHint') }}</p><button type="button" class="quality-button ghost small" :disabled="busy || !state || stateLoading" data-testid="quality-new-config" @click="newConfiguration"><Icon name="plus" size="xs" aria-hidden="true" />{{ q('newConfiguration') }}</button></div>
+            <div v-for="plan in state?.plans ?? []" :key="plan.id" class="quality-plan-row"><div><span class="quality-muted quality-mono">#{{ plan.id }}</span> {{ q(plan.spec.test) }} <span class="quality-mono">{{ plan.spec.model }}</span><span v-if="editingPlan === plan.id" class="quality-tag">{{ q('currentConfiguration') }}</span><p><span class="quality-schedule-dot" :class="{ enabled: plan.enabled }"></span>{{ q(plan.enabled ? 'scheduleEnabled' : 'scheduleDisabled') }} · {{ plan.interval_minutes }} min<span v-if="plan.enabled"> · {{ q('nextRun') }} {{ formatTime(plan.next_run_at) }}</span></p></div><div class="quality-actions"><button type="button" class="quality-button ghost small" :disabled="busy" @click="editPlan(plan)">{{ q('editPlan') }}</button><button type="button" class="quality-icon-button" :disabled="busy" :aria-label="q('deletePlan')" :title="q('deletePlan')" @click="deletePlan(plan.id)"><Icon name="trash" size="sm" aria-hidden="true" /></button></div></div>
+            <p v-if="!state?.plans.length" class="quality-empty compact">{{ q('noConfigurations') }}</p>
+          </div>
+        </details>
+
+        <div class="quality-run-toolbar">
+          <div class="quality-legend" :aria-label="q('resultLegend')"><span v-for="status in legendStatuses" :key="status"><AccountQualityVerdict :test="form.test" :status="status" compact /><span>{{ q(qualityStatus(form.test, status).label) }}</span></span></div>
+          <div class="quality-actions"><button type="button" class="quality-button ghost" :disabled="busy || !state || active || stateLoading" data-testid="quality-run" @click="runTests(false)"><Icon name="play" size="xs" aria-hidden="true" />{{ q('run') }}</button><button type="button" class="quality-button" :disabled="busy || !selected.size" data-testid="quality-run-batch" @click="runTests(true)"><Icon name="play" size="xs" aria-hidden="true" />{{ q('runBatch', { count: selected.size }) }}</button></div>
+        </div>
+        <p class="quality-rate-scope">{{ form.test === 'candy' ? q('rateScope', { model: form.model || '—', effort: form.effort }) : q('quotaShort') }}</p>
+        <section v-if="batchReport.length" class="quality-notice" aria-live="polite"><ul><li v-for="line in batchReport" :key="line">{{ line }}</li></ul></section>
+
+        <section class="quality-card quality-accounts" data-testid="quality-account-list">
+          <div class="quality-section-head quality-list-toolbar">
+            <div class="quality-heading"><h3>{{ q('accounts') }}</h3><span class="quality-count">{{ total }}</span><span v-if="selected.size" class="quality-muted">{{ q('selected', { count: selected.size }) }}</span></div>
+            <div class="quality-list-tools"><form class="quality-search" @submit.prevent="searchAccounts"><Icon name="search" size="sm" aria-hidden="true" /><input id="quality-search" v-model="search" :aria-label="q('search')" :placeholder="q('search')" /><button type="submit" :aria-label="q('search')"><Icon name="arrowRight" size="xs" aria-hidden="true" /></button></form><button v-if="selected.size" type="button" class="quality-text-button" @click="selected = new Set()">{{ q('deselect') }}</button><button v-if="selected.size" type="button" class="quality-button ghost small" :disabled="busy" @click="cancelSelected">{{ q('cancelSelected') }}</button></div>
+          </div>
+          <div class="quality-list-head quality-account-grid"><span><input type="checkbox" :checked="allPageSelected" :disabled="!accounts.length" :aria-label="q('selectPage')" @change="togglePage" /></span><span>{{ q('accountName') }}</span><span>{{ q('latestResult') }}</span><span>{{ form.test === 'candy' ? q('correctRate') : q('testModel') }}</span><span>{{ q('recentResults') }}</span><span>{{ q('action') }}</span></div>
+          <p v-if="listLoading" class="quality-empty">{{ t('common.loading') }}</p>
+          <template v-else>
+            <article v-for="row in accountRows" :key="row.account.id" :class="['quality-account', { open: expandedID === row.account.id }]">
+              <div class="quality-account-grid quality-account-row">
+                <input type="checkbox" :aria-label="`${q('selected', { count: 1 })}: ${row.account.name}`" :checked="selected.has(row.account.id)" :data-testid="`quality-select-${row.account.id}`" @change="toggleSelected(row.account.id)" />
+                <div class="quality-credential"><button type="button" class="quality-account-toggle" :disabled="busy" :aria-expanded="expandedID === row.account.id" :aria-controls="`quality-history-${row.account.id}`" :data-testid="`quality-account-${row.account.id}`" @click="toggleAccount(row.account.id)"><Icon name="chevronRight" size="xs" class="quality-chevron" aria-hidden="true" /><span>{{ row.account.name }}</span></button><div class="quality-credential-tags"><span class="quality-tag">{{ row.account.platform }}</span><span class="quality-tag">{{ row.account.type }}</span><span v-if="row.account.id === currentID" class="quality-tag current">{{ q('current') }}</span><span v-if="row.paused" class="quality-tag paused">{{ q('pausedShort') }}</span></div></div>
+                <div class="quality-latest"><template v-if="row.latest"><div class="quality-latest-top"><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(row.latest)" :reviewed="row.latest.result.reviewed" /><span v-if="row.latest.spec.test === 'pelican' && row.latest.result.status === 'review'" class="quality-muted">{{ q('review') }}</span></div><AccountQualityMetrics v-if="row.latest.result.results?.length" :results="row.latest.result.results" /><span class="quality-time quality-mono">{{ formatTime(row.latest.created_at) }}</span></template><template v-else-if="row.summary"><AccountQualityVerdict :test="form.test" :status="row.summary.status" /><span class="quality-time quality-mono">{{ formatTime(row.summary.time) }}</span></template><span v-else class="quality-none">{{ q(row.loaded ? 'notTested' : 'viewRecords') }}</span></div>
+                <div class="quality-rate"><template v-if="form.test === 'candy' && row.rate.percent !== null"><b class="quality-mono">{{ row.rate.percent }}%</b><small class="quality-mono">{{ row.rate.correct }}/{{ row.rate.total }}</small></template><span v-else-if="form.test !== 'candy'" class="quality-mono quality-test-model">{{ row.latest?.spec.model ?? row.summary?.model ?? '—' }}</span><span v-else class="quality-none">—</span></div>
+                <div class="quality-marks"><button v-for="run in row.runs.slice(0, 20).reverse()" :key="run.id" type="button" class="quality-mark-hit" :disabled="busy" :aria-label="`${formatTime(run.created_at)} ${run.spec.model} ${q(qualityStatus(form.test, qualityRunStatus(run)).label)}`" @click="openDetails(run)"><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(run)" :reviewed="run.result.reviewed" compact :dim="run.spec.model !== form.model || run.spec.effort !== requestSpec().effort" /></button><span v-if="!row.runs.length" class="quality-none">—</span></div>
+                <button v-if="row.running" type="button" class="quality-button ghost small" :disabled="busy" @click="cancelAccount(row.account.id)"><Icon name="x" size="xs" aria-hidden="true" />{{ q('stop') }}</button><button v-else type="button" class="quality-button small" :disabled="busy || !state || stateLoading" @click="runAccount(row.account.id)"><Icon name="play" size="xs" aria-hidden="true" />{{ q('test') }}</button>
+              </div>
+              <div v-if="expandedID === row.account.id" :id="`quality-history-${row.account.id}`" class="quality-history-panel">
+                <div class="quality-history-heading"><h4>{{ q('history') }}</h4><button type="button" class="quality-text-button" :disabled="busy || !row.runs.length" @click="clearHistory">{{ q('clear') }}</button></div>
+                <p v-if="row.account.id === currentID && stateLoading" class="quality-empty compact">{{ t('common.loading') }}</p>
+                <div v-else-if="row.runs.length" class="quality-history-grid">
+                  <article v-for="run in row.runs" :key="run.id" class="quality-history-card" :data-testid="`quality-history-run-${run.id}`">
+                    <div class="quality-history-card-head"><span><Icon name="calendar" size="xs" aria-hidden="true" /><time class="quality-mono">{{ formatTime(run.created_at) }}</time></span><span class="quality-record-model"><Icon name="sparkles" size="xs" aria-hidden="true" /><span class="quality-mono">{{ run.spec.model }}<span v-if="run.spec.effort !== 'none'"> ({{ run.spec.effort }})</span></span></span><span class="quality-record-source">{{ q(run.plan_revision ? 'scheduled' : 'manual') }}</span></div>
+                    <div class="quality-history-card-body"><div><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(run)" :reviewed="run.result.reviewed" /><span v-if="run.paused_account" class="quality-tag paused">{{ q('pausedShort') }}</span><span v-if="run.result.status === 'review'" class="quality-review-note">{{ q('review') }}</span><AccountQualityMetrics v-if="run.result.results?.length" :results="run.result.results" /><p v-if="run.result.message" class="quality-result-message">{{ run.result.message }}</p></div><button type="button" class="quality-button ghost small" :disabled="busy" @click="openDetails(run)"><Icon name="eye" size="xs" aria-hidden="true" />{{ q('details') }}</button></div>
+                  </article>
+                </div>
+                <p v-else class="quality-empty compact">{{ q('noHistory') }}</p>
+              </div>
+            </article>
+            <p v-if="!accounts.length" class="quality-empty">{{ q('emptyAccounts') }}</p>
+          </template>
+          <div class="quality-pagination"><span>{{ q('page', { page }) }}</span><div class="quality-actions"><button type="button" class="quality-button ghost small" :disabled="page <= 1 || listLoading" @click="page--; loadAccounts()"><Icon name="chevronLeft" size="xs" aria-hidden="true" />{{ q('prev') }}</button><button type="button" class="quality-button ghost small" :disabled="page * 20 >= total || listLoading" @click="page++; loadAccounts()">{{ q('next') }}<Icon name="chevronRight" size="xs" aria-hidden="true" /></button></div></div>
+        </section>
+        <details v-if="metadata" class="quality-footnote"><summary>{{ q('testNotes') }}</summary><p>{{ q('quota') }}</p><p>{{ q('heuristic') }}</p><p class="quality-mono">{{ metadata.detector_revision }}</p><pre>{{ metadata.fingerprint_license }}</pre></details>
+      </section>
       <AccountQualityDetails :run="detail" @close="detail = null" @reviewed="reviewed" />
     </div>
   </AppLayout>
 </template>
+
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import Icon from '@/components/icons/Icon.vue'
 import AccountQualityDetails from '@/components/admin/account/AccountQualityDetails.vue'
+import AccountQualityVerdict from '@/components/admin/account/AccountQualityVerdict.vue'
+import AccountQualityMetrics from '@/components/admin/account/AccountQualityMetrics.vue'
+import { qualityPassRate, qualityRunStatus, qualityStatus } from '@/utils/accountQualityStatus'
+import '@/styles/account-quality.css'
 import { accountsAPI } from '@/api/admin/accounts'
 import { accountQualityAPI, type QualityMetadata, type QualityPlan, type QualityRequest, type QualityRun, type QualityState, type QualityTest } from '@/api/admin/accountQuality'
 import type { AccountListItem, ClaudeModel } from '@/types'
@@ -141,6 +159,12 @@ const accounts = ref<AccountListItem[]>([])
 const models = ref<ClaudeModel[]>([])
 const selected = ref(new Set<number>())
 const currentID = ref<number | null>(null)
+const expandedID = ref<number | null>(null)
+// Only accounts opened by the administrator are read in full. The other rows
+// use the existing lightweight list summary, avoiding a request per row/poll.
+const snapshots = reactive(new Map<number, QualityState>())
+const pendingRuns = reactive(new Map<number, QualityRun>())
+let pendingCursor = 0
 const state = ref<QualityState | null>(null)
 const metadata = ref<QualityMetadata | null>(null)
 const detail = ref<QualityRun | null>(null)
@@ -168,7 +192,18 @@ const filteredRuns = computed(() => state.value?.runs.filter(run => run.spec.tes
 const active = computed(() => state.value?.runs.some(run => run.state === 'queued' || run.state === 'running') ?? false)
 const allPageSelected = computed(() => accounts.value.length > 0 && accounts.value.every(account => selected.value.has(account.id)))
 const prompt = computed(() => form.test === 'candy' ? metadata.value?.candy_prompt : form.test === 'pelican' ? metadata.value?.variants.find(v => v.id === form.variant)?.prompt : '')
-const formatTime = (time: string) => new Date(time).toLocaleString()
+const formatTime = (time: string) => new Date(time).toLocaleString(undefined, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+const legendStatuses = computed(() => form.test === 'candy' ? ['passed', 'wrong', 'error', 'skipped'] : form.test === 'fingerprint' ? ['passed', 'wrong', 'error'] : form.test === 'pelican' ? ['review', 'error', 'skipped'] : ['passed', 'restricted', 'limited', 'auth_error'])
+const accountRows = computed(() => accounts.value.map(account => {
+  const snapshot = account.id === currentID.value ? state.value ?? snapshots.get(account.id) : snapshots.get(account.id)
+  let runs = snapshot?.runs.filter(run => run.spec.test === form.test) ?? []
+  const pending = pendingRuns.get(account.id)
+  if (pending?.spec.test === form.test) runs = [pending, ...runs.filter(run => run.id !== pending.id)]
+  const observation = account.extra?.quality_last_result as { test?: string; status?: string; model?: string; time?: string } | undefined
+  const summary = !snapshot && observation?.test === form.test && observation.status && observation.model && observation.time ? { status: observation.status, model: observation.model, time: observation.time } : null
+  const pause = account.extra?.quality_pause as { paused?: boolean } | undefined
+  return { account, runs, latest: runs[0], summary, loaded: !!snapshot, rate: qualityPassRate(runs, form.model, requestSpec().effort), paused: snapshot?.quality_pause?.paused ?? pause?.paused ?? false, running: !!pending || (snapshot?.runs.some(run => run.state === 'queued' || run.state === 'running') ?? false) }
+}))
 const errorMessage = (error: unknown) => {
   const responseError = error as { response?: { data?: { message?: string } }; message?: string }
   return responseError.response?.data?.message || responseError.message || q('actionError')
@@ -207,13 +242,32 @@ function selectTest(test: QualityTest) {
   if (test === form.test || busy.value) return
   rememberEditor(); Object.assign(form, defaultSpec(test, models.value[0]?.id)); loadEditor()
 }
+function navigateTests(event: KeyboardEvent, test: QualityTest) {
+  let index = tests.indexOf(test)
+  if (event.key === 'ArrowRight') index = (index + 1) % tests.length
+  else if (event.key === 'ArrowLeft') index = (index + tests.length - 1) % tests.length
+  else if (event.key === 'Home') index = 0
+  else if (event.key === 'End') index = tests.length - 1
+  else return
+  event.preventDefault(); selectTest(tests[index]!); document.getElementById(`quality-tab-${tests[index]}`)?.focus()
+}
+async function toggleAccount(id: number) {
+  if (busy.value) return
+  if (id === currentID.value) expandedID.value = expandedID.value === id ? null : id
+  else await selectAccount(id)
+}
+async function refreshPage() { snapshots.clear(); await Promise.all([loadAccounts(), refreshState()]) }
+function cacheSnapshot(value: QualityState) {
+  snapshots.set(value.account_id, value)
+  const pending = pendingRuns.get(value.account_id)
+  if (pending && !value.runs.some(run => run.id === pending.id && (run.state === 'queued' || run.state === 'running'))) pendingRuns.delete(value.account_id)
+}
 function toggleSelected(id: number) { const next = new Set(selected.value); if (next.has(id)) next.delete(id); else next.add(id); selected.value = next }
 function togglePage() { const next = new Set(selected.value); for (const account of accounts.value) { if (allPageSelected.value) next.delete(account.id); else next.add(account.id) } selected.value = next }
-function statusClass(run: QualityRun) { return run.result.status === 'passed' ? 'text-green-700 dark:text-green-400' : run.result.confirmed_failure ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-gray-400' }
 async function loadAccounts() {
   const version = ++listVersion
   listLoading.value = true
-  try { const data = await accountsAPI.list(page.value, 20, { search: search.value, lite: 'true' }); if (disposed || version !== listVersion) return; accounts.value = data.items; total.value = data.total; if (!currentID.value && data.items[0]) void selectAccount(data.items[0].id) }
+  try { const data = await accountsAPI.list(page.value, 20, { search: search.value, lite: 'true' }); if (disposed || version !== listVersion) return; accounts.value = data.items; total.value = data.total; for (const id of snapshots.keys()) if (id !== currentID.value && !data.items.some(account => account.id === id)) snapshots.delete(id); if (!currentID.value && data.items[0]) void selectAccount(data.items[0].id) }
   catch (error) { if (!disposed && version === listVersion) app.showError(errorMessage(error)) }
   finally { if (version === listVersion) listLoading.value = false }
 }
@@ -221,7 +275,7 @@ function searchAccounts() { page.value = 1; void loadAccounts() }
 async function selectAccount(id: number) {
   if (currentID.value === id || busy.value) return
   rememberEditor()
-  currentID.value = id; state.value = null; models.value = []; editingPlan.value = null; detail.value = null; detailVersion++; loadError.value = ''
+  currentID.value = id; expandedID.value = id; state.value = null; models.value = []; editingPlan.value = null; detail.value = null; detailVersion++; loadError.value = ''
   editorReady = false
   Object.assign(form, defaultSpec(form.test)); interval.value = 360; planEnabled.value = false; savedSignature.value = ''
   void router.replace({ query: { ...route.query, account: String(id) } })
@@ -233,7 +287,7 @@ async function refreshState(quiet = true) {
   if (!id || disposed) return
   const version = ++stateVersion
   if (!quiet) stateLoading.value = true
-  try { const value = await accountQualityAPI.state(id); if (!disposed && version === stateVersion && currentID.value === id) { state.value = value; loadError.value = ''; if (!editorReady) { loadEditor(); editorReady = true } } }
+  try { const value = await accountQualityAPI.state(id); if (!disposed && version === stateVersion && currentID.value === id) { state.value = value; cacheSnapshot(value); loadError.value = ''; if (!editorReady) { loadEditor(); editorReady = true } } }
   catch (error) { if (!disposed && version === stateVersion && currentID.value === id) loadError.value = `${q('loadError')}: ${errorMessage(error)}` }
   finally { if (version === stateVersion) stateLoading.value = false }
 }
@@ -252,18 +306,21 @@ async function forAccounts(ids: number[], action: (id: number) => Promise<unknow
   }))
 }
 async function runTests(batch: boolean) {
+  if (busy.value || stateLoading.value || !state.value) return
   if (!settingsForm.value?.reportValidity()) return
   const ids = batch ? [...selected.value] : currentID.value ? [currentID.value] : []
   const spec = requestSpec()
-  await act(async () => { await forAccounts(ids, id => accountQualityAPI.run(id, spec), q('started')) })
+  await act(async () => { await forAccounts(ids, async id => { const run = await accountQualityAPI.run(id, spec); if (!disposed) pendingRuns.set(id, run) }, q('started')) })
 }
-async function cancel() { const id = currentID.value; if (id) await act(() => accountQualityAPI.cancel(id)) }
+async function runAccount(id: number) { if (busy.value) return; await selectAccount(id); await runTests(false) }
+async function cancelAccount(id: number) { await act(() => accountQualityAPI.cancel(id)) }
 async function cancelSelected() { const ids = [...selected.value]; await act(() => forAccounts(ids, id => accountQualityAPI.cancel(id), q('cancelled'))) }
 async function resume() { const id = currentID.value; if (id && window.confirm(q('resumeConfirm', { id }))) await act(async () => { await accountQualityAPI.resume(id); app.showSuccess(q('resumed')) }) }
 async function clearHistory() { const id = currentID.value; const test = form.test; if (id && window.confirm(q('clearConfirm'))) await act(() => accountQualityAPI.clear(id, test)) }
 function editPlan(plan: QualityPlan) { rememberEditor(); applyPlan(plan) }
 function newConfiguration() { editingPlan.value = null; planEnabled.value = false; savedSignature.value = '' }
 async function saveConfiguration(batch: boolean) {
+  if (busy.value || stateLoading.value || !state.value) return
   if (!settingsForm.value?.reportValidity()) return
   if (!Number.isInteger(interval.value) || interval.value < 5 || interval.value > 10080) { app.showError(q('invalidInterval')); return }
   const ids = batch ? [...selected.value] : currentID.value ? [currentID.value] : []
@@ -301,11 +358,27 @@ async function deletePlan(planID: number) {
   })
 }
 async function openDetails(run: QualityRun) {
+  if (busy.value) return
+  if (currentID.value !== run.account_id) await selectAccount(run.account_id)
   const version = ++detailVersion
   await act(async () => { const value = await accountQualityAPI.detail(run.account_id, run.id); if (!disposed && version === detailVersion && currentID.value === run.account_id) detail.value = value })
 }
 async function reviewed() { detail.value = null; await refreshState() }
-async function poll() { if (disposed) return; if (document.visibilityState !== 'hidden') await refreshState(); if (!disposed) timer = setTimeout(poll, active.value ? 3000 : 15000) }
+async function poll() {
+  if (disposed) return
+  if (document.visibilityState !== 'hidden') {
+    // The current account plus at most three submitted batch jobs per tick.
+    // Rotate large batches rather than polling every account at once.
+    const ids = [...pendingRuns.keys()].filter(id => id !== currentID.value)
+    const checking = Array.from({ length: Math.min(3, ids.length) }, (_, index) => ids[(pendingCursor + index) % ids.length]!)
+    pendingCursor = ids.length ? (pendingCursor + checking.length) % ids.length : 0
+    await Promise.all([refreshState(), ...checking.map(async id => {
+      try { const value = await accountQualityAPI.state(id); if (!disposed && pendingRuns.has(id)) cacheSnapshot(value) }
+      catch { /* Keep pending work visible; a later poll can recover. */ }
+    })])
+  }
+  if (!disposed) timer = setTimeout(poll, active.value || pendingRuns.size ? 3000 : 15000)
+}
 onMounted(async () => {
   const id = Number(route.query.account)
   const initial = Number.isSafeInteger(id) && id > 0 ? selectAccount(id) : Promise.resolve()
@@ -314,7 +387,3 @@ onMounted(async () => {
 })
 onUnmounted(() => { disposed = true; stateVersion++; listVersion++; detailVersion++; clearTimeout(timer) })
 </script>
-
-<style scoped>
-.quality-label { @apply block text-sm font-medium text-gray-700 dark:text-gray-300; }
-</style>
