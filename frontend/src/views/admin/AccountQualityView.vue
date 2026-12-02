@@ -19,7 +19,7 @@
           <ul v-else class="max-h-[520px] overflow-y-auto">
             <li v-for="account in accounts" :key="account.id" :class="['flex gap-2 border-l-2 px-4 py-3', currentID === account.id ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/20' : 'border-transparent hover:bg-gray-50 dark:hover:bg-dark-700']">
               <input type="checkbox" class="mt-1" :aria-label="`${q('selected', { count: 1 })}: ${account.name}`" :checked="selected.has(account.id)" @change="toggleSelected(account.id)" />
-              <button class="min-w-0 flex-1 text-left" :aria-current="currentID === account.id ? 'true' : undefined" @click="selectAccount(account.id)">
+              <button class="min-w-0 flex-1 text-left" :disabled="busy" :aria-current="currentID === account.id ? 'true' : undefined" @click="selectAccount(account.id)">
                 <span class="block truncate text-sm font-medium">{{ account.name }}</span>
                 <span class="mt-1 block font-mono text-[11px] text-gray-500">#{{ account.id }} · {{ account.platform }} · {{ account.type }}</span>
               </button>
@@ -43,11 +43,16 @@
             <strong>{{ q('paused') }}</strong><p>{{ state.quality_pause.reason }} · #{{ state.quality_pause.run_id }}</p>
             <button class="btn btn-secondary btn-sm" :disabled="busy" @click="resume">{{ q('resume') }}</button>
           </section>
-          <form ref="settingsForm" class="card" @submit.prevent="runTests(false)">
+          <form ref="settingsForm" class="card" @submit.prevent="saveConfiguration(false)">
             <div class="flex flex-wrap gap-1 border-b border-gray-100 p-3 dark:border-dark-600" role="tablist" :aria-label="q('title')">
-              <button v-for="test in tests" :key="test" type="button" role="tab" :aria-selected="form.test === test" :class="['rounded-lg px-4 py-2 text-sm font-medium', form.test === test ? 'bg-primary-600 text-white' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-dark-700']" @click="form.test = test">{{ q(test) }}</button>
+              <button v-for="test in tests" :key="test" type="button" role="tab" :disabled="busy" :aria-selected="form.test === test" :class="['rounded-lg px-4 py-2 text-sm font-medium', form.test === test ? 'bg-primary-600 text-white' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-dark-700']" @click="selectTest(test)">{{ q(test) }}</button>
             </div>
-            <div class="space-y-4 p-4 sm:p-5">
+            <fieldset class="min-w-0 space-y-4 p-4 sm:p-5" :disabled="busy || stateLoading || !state">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div><h3 class="font-semibold">{{ q('configuration') }} <span v-if="editingPlan" class="font-mono text-xs text-gray-500">#{{ editingPlan }}</span></h3><p class="mt-1 text-xs" :class="dirty ? 'text-amber-700 dark:text-amber-400' : 'text-green-700 dark:text-green-400'" role="status" data-testid="quality-save-status">{{ q(dirty ? 'unsaved' : 'saved') }}</p></div>
+                <button type="submit" class="btn btn-primary" data-testid="quality-save-config">{{ q(busy ? 'saving' : 'saveConfiguration') }}</button>
+              </div>
+              <p class="text-xs leading-relaxed text-gray-500">{{ q('configurationHint') }}</p>
               <p class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ q('compatibility') }}</p>
               <p v-if="form.test === 'siwc'" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ q('siwcHint') }} <strong v-if="state && !state.siwc_bound">{{ q('unbound') }}</strong></p>
               <div class="grid gap-4 md:grid-cols-2">
@@ -65,36 +70,35 @@
                 <label v-if="form.stop_on_failure && form.test !== 'pelican'" class="flex flex-wrap items-center gap-3 text-sm">{{ q('confirmations') }}<input v-model.number="form.failure_threshold" type="number" min="1" max="5" required class="input w-20" /></label>
                 <p class="text-xs leading-relaxed text-gray-500">{{ q('heuristic') }}</p>
               </div>
+              <div class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-600">
+                <label class="flex items-center gap-2 text-sm font-medium"><input v-model="planEnabled" type="checkbox" data-testid="quality-schedule-enabled" />{{ q('enableSchedule') }}</label>
+                <label class="quality-label">{{ q('interval') }}<input v-model.number="interval" type="number" min="5" max="10080" required class="input mt-1 block w-36" data-testid="quality-interval" /></label>
+                <p class="text-xs leading-relaxed text-gray-500">{{ q('scheduleHint') }}</p>
+              </div>
+              <details v-if="prompt" class="text-xs"><summary class="cursor-pointer text-gray-500">{{ q('prompt') }}</summary><pre class="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-3 dark:bg-dark-800">{{ prompt }}</pre></details>
               <label class="flex items-center gap-2 text-sm"><input v-model="form.retest_paused" type="checkbox" />{{ q('retestPaused') }}</label>
               <p class="text-xs text-gray-500">{{ q('quota') }}</p>
-              <details v-if="prompt" class="text-xs"><summary class="cursor-pointer text-gray-500">{{ q('prompt') }}</summary><pre class="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-3 dark:bg-dark-800">{{ prompt }}</pre></details>
               <div class="flex flex-wrap gap-2 border-t border-gray-100 pt-4 dark:border-dark-600">
-                <button class="btn btn-primary" :disabled="busy || !state || active">{{ q('run') }}</button>
+                <button type="button" class="btn btn-secondary" :disabled="busy || !selected.size" data-testid="quality-save-batch" @click="saveConfiguration(true)">{{ q('saveBatchConfigurations') }}</button>
+                <button type="button" class="btn btn-secondary" :disabled="busy || !state || active" data-testid="quality-run" @click="runTests(false)">{{ q('run') }}</button>
                 <button type="button" class="btn btn-secondary" :disabled="busy || !selected.size" @click="runTests(true)">{{ q('runBatch', { count: selected.size }) }}</button>
                 <button v-if="selected.size" type="button" class="btn btn-secondary" :disabled="busy" @click="cancelSelected">{{ q('cancelSelected') }}</button>
                 <button v-if="active" type="button" class="btn btn-secondary" :disabled="busy" @click="cancel">{{ q('cancel') }}</button>
               </div>
-            </div>
+            </fieldset>
           </form>
           <section v-if="batchReport.length" class="card p-4 text-sm" aria-live="polite"><ul class="max-h-48 space-y-1 overflow-auto"><li v-for="line in batchReport" :key="line">{{ line }}</li></ul></section>
 
           <section class="card space-y-4 p-4 sm:p-5">
-            <div class="flex items-center justify-between"><h3 class="font-semibold">{{ q('schedule') }}</h3><button v-if="editingPlan" class="btn btn-secondary btn-sm" @click="editingPlan = null">{{ q('newPlan') }}</button></div>
-            <p class="text-xs leading-relaxed text-gray-500">{{ q('scheduleHint') }}</p>
-            <form class="flex flex-wrap items-end gap-3" @submit.prevent="savePlans(false)">
-              <label class="quality-label">{{ q('interval') }}<input v-model.number="interval" type="number" min="5" max="10080" required class="input mt-1 block w-36" /></label>
-              <label class="flex h-10 items-center gap-2 text-sm"><input v-model="planEnabled" type="checkbox" />{{ q('enabled') }}</label>
-              <button class="btn btn-primary" :disabled="busy || !state">{{ q('savePlan') }}{{ editingPlan ? ` #${editingPlan}` : '' }}</button>
-              <button type="button" class="btn btn-secondary" :disabled="busy || !selected.size" @click="savePlans(true)">{{ q('saveBatchPlans') }}</button>
-            </form>
-            <p class="text-xs text-gray-500">{{ q('pendingSettings') }}</p>
+            <div class="flex flex-wrap items-center justify-between gap-3"><h3 class="font-semibold">{{ q('savedConfigurations') }}</h3><button class="btn btn-secondary btn-sm" :disabled="busy || !state || stateLoading" data-testid="quality-new-config" @click="newConfiguration">{{ q('newConfiguration') }}</button></div>
+            <p class="text-xs text-gray-500">{{ q('savedConfigurationsHint') }}</p>
             <div v-if="state?.plans.length" class="divide-y divide-gray-100 dark:divide-dark-600">
               <div v-for="plan in state.plans" :key="plan.id" class="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                <div><p><span class="font-mono text-xs text-gray-500">#{{ plan.id }}</span> {{ q(plan.spec.test) }} · {{ plan.spec.model }}</p><p class="mt-1 text-xs text-gray-500">{{ q(plan.enabled ? 'enabled' : 'scheduleDisabled') }} · {{ plan.interval_minutes }} min · {{ q('nextRun') }} {{ formatTime(plan.next_run_at) }}</p></div>
+                <div><p><span class="font-mono text-xs text-gray-500">#{{ plan.id }}</span> {{ q(plan.spec.test) }} · {{ plan.spec.model }} <span v-if="editingPlan === plan.id" class="ml-2 text-xs text-primary-600 dark:text-primary-400">{{ q('currentConfiguration') }}</span></p><p class="mt-1 text-xs text-gray-500">{{ q(plan.enabled ? 'scheduleEnabled' : 'scheduleDisabled') }} · {{ plan.interval_minutes }} min<span v-if="plan.enabled"> · {{ q('nextRun') }} {{ formatTime(plan.next_run_at) }}</span></p></div>
                 <div class="flex gap-2"><button class="btn btn-secondary btn-sm" :disabled="busy" @click="editPlan(plan)">{{ q('editPlan') }}</button><button class="btn btn-secondary btn-sm" :disabled="busy" @click="deletePlan(plan.id)">{{ q('deletePlan') }}</button></div>
               </div>
             </div>
-            <p v-else class="text-sm text-gray-500">{{ q('noPlans') }}</p>
+            <p v-else class="text-sm text-gray-500">{{ q('noConfigurations') }}</p>
           </section>
 
           <section class="card overflow-hidden">
@@ -130,7 +134,8 @@ const router = useRouter()
 const q = (key: string, args: Record<string, string | number> = {}) => t(`admin.accountQuality.${key}`, args)
 const tests: QualityTest[] = ['candy', 'fingerprint', 'pelican', 'siwc']
 const efforts = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
-const form = reactive<QualityRequest>({ test: 'candy', model: '', effort: 'none', variant: 'original', context_mode: 'auto', runs: 1, failure_threshold: 2, stop_on_failure: true, timeout_seconds: 300, sample_concurrency: 1, fingerprint_confidence: 0.8, retest_paused: false })
+const defaultSpec = (test: QualityTest, model = ''): QualityRequest => ({ test, model, effort: 'none', variant: 'original', context_mode: 'auto', runs: 1, failure_threshold: 2, stop_on_failure: true, timeout_seconds: 300, sample_concurrency: 1, fingerprint_confidence: 0.8, retest_paused: false })
+const form = reactive<QualityRequest>(defaultSpec('candy'))
 const settingsForm = ref<HTMLFormElement>()
 const accounts = ref<AccountListItem[]>([])
 const models = ref<ClaudeModel[]>([])
@@ -147,13 +152,17 @@ const search = ref('')
 const page = ref(1)
 const total = ref(0)
 const interval = ref(360)
-const planEnabled = ref(true)
+const planEnabled = ref(false)
 const editingPlan = ref<number | null>(null)
+const savedSignature = ref('')
+type EditorDraft = { spec: QualityRequest; interval: number; enabled: boolean; planID: number | null; savedSignature: string }
+const drafts = new Map<string, EditorDraft>()
 const batchReport = ref<string[]>([])
 let disposed = false
 let stateVersion = 0
 let listVersion = 0
 let detailVersion = 0
+let editorReady = false
 let timer: ReturnType<typeof setTimeout> | undefined
 const filteredRuns = computed(() => state.value?.runs.filter(run => run.spec.test === form.test) ?? [])
 const active = computed(() => state.value?.runs.some(run => run.state === 'queued' || run.state === 'running') ?? false)
@@ -165,6 +174,39 @@ const errorMessage = (error: unknown) => {
   return responseError.response?.data?.message || responseError.message || q('actionError')
 }
 const requestSpec = (): QualityRequest => ({ ...form, effort: form.test === 'fingerprint' || form.test === 'siwc' ? 'none' : form.effort })
+// Diagnostic retesting is an explicit manual action, never an automatic schedule setting.
+const configurationPayload = () => ({ spec: { ...requestSpec(), retest_paused: false }, enabled: planEnabled.value, interval_minutes: interval.value })
+const dirty = computed(() => JSON.stringify(configurationPayload()) !== savedSignature.value)
+const draftKey = (id: number, test: QualityTest) => `${id}:${test}`
+function rememberEditor() {
+  if (!currentID.value || state.value?.account_id !== currentID.value) return
+  drafts.set(draftKey(currentID.value, form.test), { spec: { ...form }, interval: interval.value, enabled: planEnabled.value, planID: editingPlan.value, savedSignature: savedSignature.value })
+}
+function applyPlan(plan: QualityPlan) {
+  Object.assign(form, defaultSpec(plan.spec.test), plan.spec, { retest_paused: false })
+  editingPlan.value = plan.id; interval.value = plan.interval_minutes; planEnabled.value = plan.enabled
+  savedSignature.value = JSON.stringify(configurationPayload())
+}
+function loadEditor() {
+  const id = currentID.value
+  if (!id || state.value?.account_id !== id) return
+  const draft = drafts.get(draftKey(id, form.test))
+  if (draft) {
+    Object.assign(form, draft.spec); interval.value = draft.interval; planEnabled.value = draft.enabled; editingPlan.value = draft.planID; savedSignature.value = draft.savedSignature
+    return
+  }
+  const matching = state.value.plans.filter(plan => plan.spec.test === form.test).slice().reverse()
+  const plan = matching.find(value => value.enabled) ?? matching[0]
+  if (plan) applyPlan(plan)
+  else {
+    Object.assign(form, defaultSpec(form.test, models.value[0]?.id))
+    interval.value = 360; planEnabled.value = false; editingPlan.value = null; savedSignature.value = ''
+  }
+}
+function selectTest(test: QualityTest) {
+  if (test === form.test || busy.value) return
+  rememberEditor(); Object.assign(form, defaultSpec(test, models.value[0]?.id)); loadEditor()
+}
 function toggleSelected(id: number) { const next = new Set(selected.value); if (next.has(id)) next.delete(id); else next.add(id); selected.value = next }
 function togglePage() { const next = new Set(selected.value); for (const account of accounts.value) { if (allPageSelected.value) next.delete(account.id); else next.add(account.id) } selected.value = next }
 function statusClass(run: QualityRun) { return run.result.status === 'passed' ? 'text-green-700 dark:text-green-400' : run.result.confirmed_failure ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-gray-400' }
@@ -177,8 +219,11 @@ async function loadAccounts() {
 }
 function searchAccounts() { page.value = 1; void loadAccounts() }
 async function selectAccount(id: number) {
-  if (currentID.value === id) return
+  if (currentID.value === id || busy.value) return
+  rememberEditor()
   currentID.value = id; state.value = null; models.value = []; editingPlan.value = null; detail.value = null; detailVersion++; loadError.value = ''
+  editorReady = false
+  Object.assign(form, defaultSpec(form.test)); interval.value = 360; planEnabled.value = false; savedSignature.value = ''
   void router.replace({ query: { ...route.query, account: String(id) } })
   const modelPromise = accountsAPI.getAvailableModels(id).then(value => { if (!disposed && currentID.value === id) { models.value = value; if (!form.model && value[0]) form.model = value[0].id } }).catch(() => { /* Custom model IDs remain usable when discovery is unsupported. */ })
   await Promise.all([refreshState(false), modelPromise])
@@ -188,7 +233,7 @@ async function refreshState(quiet = true) {
   if (!id || disposed) return
   const version = ++stateVersion
   if (!quiet) stateLoading.value = true
-  try { const value = await accountQualityAPI.state(id); if (!disposed && version === stateVersion && currentID.value === id) { state.value = value; loadError.value = '' } }
+  try { const value = await accountQualityAPI.state(id); if (!disposed && version === stateVersion && currentID.value === id) { state.value = value; loadError.value = ''; if (!editorReady) { loadEditor(); editorReady = true } } }
   catch (error) { if (!disposed && version === stateVersion && currentID.value === id) loadError.value = `${q('loadError')}: ${errorMessage(error)}` }
   finally { if (version === stateVersion) stateLoading.value = false }
 }
@@ -216,15 +261,45 @@ async function cancel() { const id = currentID.value; if (id) await act(() => ac
 async function cancelSelected() { const ids = [...selected.value]; await act(() => forAccounts(ids, id => accountQualityAPI.cancel(id), q('cancelled'))) }
 async function resume() { const id = currentID.value; if (id && window.confirm(q('resumeConfirm', { id }))) await act(async () => { await accountQualityAPI.resume(id); app.showSuccess(q('resumed')) }) }
 async function clearHistory() { const id = currentID.value; const test = form.test; if (id && window.confirm(q('clearConfirm'))) await act(() => accountQualityAPI.clear(id, test)) }
-function editPlan(plan: QualityPlan) { Object.assign(form, plan.spec); editingPlan.value = plan.id; interval.value = plan.interval_minutes; planEnabled.value = plan.enabled }
-async function savePlans(batch: boolean) {
-  if (!settingsForm.value?.reportValidity() || !Number.isInteger(interval.value) || interval.value < 5 || interval.value > 10080) return
+function editPlan(plan: QualityPlan) { rememberEditor(); applyPlan(plan) }
+function newConfiguration() { editingPlan.value = null; planEnabled.value = false; savedSignature.value = '' }
+async function saveConfiguration(batch: boolean) {
+  if (!settingsForm.value?.reportValidity()) return
+  if (!Number.isInteger(interval.value) || interval.value < 5 || interval.value > 10080) { app.showError(q('invalidInterval')); return }
   const ids = batch ? [...selected.value] : currentID.value ? [currentID.value] : []
-  const payload = { spec: requestSpec(), enabled: planEnabled.value, interval_minutes: interval.value }
-  const planID = !batch ? editingPlan.value ?? undefined : undefined
-  await act(async () => { await forAccounts(ids, id => accountQualityAPI.savePlan(id, payload, planID), q('planSaved')); editingPlan.value = null })
+  const payload = configurationPayload()
+  const accountID = currentID.value
+  const selectedPlanID = editingPlan.value ?? undefined
+  const save = async (id: number) => {
+    let planID = selectedPlanID
+    if (id !== accountID) {
+      const target = await accountQualityAPI.state(id)
+      const matching = target.plans.filter(plan => plan.spec.test === payload.spec.test)
+      if (matching.length > 1) throw new Error(q('ambiguousConfigurations'))
+      planID = matching[0]?.id
+    }
+    const saved = await accountQualityAPI.savePlan(id, payload, planID)
+    if (!disposed && currentID.value === id && form.test === payload.spec.test) {
+      editingPlan.value = saved.id; savedSignature.value = JSON.stringify(payload); rememberEditor()
+    } else {
+      // A later account switch must read the new persisted configuration, not a stale local draft.
+      drafts.delete(draftKey(id, payload.spec.test))
+    }
+  }
+  await act(async () => {
+    if (batch) await forAccounts(ids, save, q('configurationSaved'))
+    else if (accountID) { await save(accountID); app.showSuccess(q('configurationSaved')) }
+  })
 }
-async function deletePlan(planID: number) { const id = currentID.value; if (id) await act(async () => { await accountQualityAPI.deletePlan(id, planID); if (editingPlan.value === planID) editingPlan.value = null }) }
+async function deletePlan(planID: number) {
+  const id = currentID.value
+  if (id) await act(async () => {
+    await accountQualityAPI.deletePlan(id, planID)
+    for (const [key, draft] of drafts) if (key.startsWith(`${id}:`) && draft.planID === planID) drafts.delete(key)
+    if (state.value?.account_id === id) state.value.plans = state.value.plans.filter(plan => plan.id !== planID)
+    if (editingPlan.value === planID) { editingPlan.value = null; loadEditor() }
+  })
+}
 async function openDetails(run: QualityRun) {
   const version = ++detailVersion
   await act(async () => { const value = await accountQualityAPI.detail(run.account_id, run.id); if (!disposed && version === detailVersion && currentID.value === run.account_id) detail.value = value })
