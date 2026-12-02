@@ -31,6 +31,9 @@ func qualityRepositoryFixture(t *testing.T) (*accountQualityRepository, *service
 	t.Helper()
 	account := mustCreateAccount(t, testEntClient(t), &service.Account{Name: fmt.Sprintf("quality-%d", time.Now().UnixNano()), Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Credentials: map[string]any{"api_key": "fixture-key"}})
 	t.Cleanup(func() {
+		// These tests commit account transitions to exercise the real outbox.
+		// Remove only their own events so later suites keep an empty baseline.
+		_, _ = integrationDB.Exec(`DELETE FROM scheduler_outbox WHERE account_id=$1`, account.ID)
 		_, _ = integrationDB.Exec(`DELETE FROM account_quality_runs WHERE account_id=$1`, account.ID)
 		_, _ = integrationDB.Exec(`DELETE FROM account_quality_plans WHERE account_id=$1`, account.ID)
 		_, _ = integrationDB.Exec(`DELETE FROM accounts WHERE id=$1`, account.ID)
