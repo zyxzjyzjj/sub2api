@@ -46,7 +46,7 @@ func lockedQualityPolicy(ctx context.Context, client *dbent.Client, id int64) (*
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if !rows.Next() {
 		if err = rows.Err(); err != nil {
 			return nil, err
@@ -63,7 +63,7 @@ func qualityBindings(ctx context.Context, client *dbent.Client, id int64) ([]ser
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	groups := []service.QualityOriginalGroup{}
 	for rows.Next() {
 		var g service.QualityOriginalGroup
