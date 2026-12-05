@@ -36,7 +36,9 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 		response, handled, err := s.pluginManager.RoundTripOpenAIOAuth(request.Context(), request, proxyURL, account)
 		if handled {
 			if quality != nil && response != nil {
-				quality.observeHTTP(response)
+				if cacheErr := quality.observeHTTP(response); cacheErr != nil {
+					return nil, cacheErr
+				}
 			}
 			return response, err
 		}

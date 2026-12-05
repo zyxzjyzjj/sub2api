@@ -72,7 +72,7 @@ func (s *qualityUpstreamStub) Do(req *http.Request, _ string, _ int64, _ int) (*
 	if status == 0 {
 		status = 200
 	}
-	data := "data: {\"type\":\"response.output_text.delta\",\"delta\":" + strconvQuoteQuality(answer) + "}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":2}}}\n\n"
+	data := "data: {\"type\":\"response.output_text.delta\",\"delta\":" + strconvQuoteQuality(answer) + "}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":2,\"input_tokens_details\":{\"cached_tokens\":0}}}}\n\n"
 	if s.rawStream != "" {
 		data = s.rawStream
 	}
@@ -114,6 +114,56 @@ func TestQualityQuarantineUsesOneVerdictPerScheduledRound(t *testing.T) {
 	require.Len(t, up.bodies, 1, "five failures must be five timed rounds, not five requests in the same job")
 	require.True(t, repo.outcome.ConfirmedFailure)
 	require.Len(t, repo.outcome.Results, 1)
+}
+
+func TestQualityCacheEvidenceControlsVerdict(t *testing.T) {
+	for _, tc := range []struct{ usage, diagnostic string }{
+		{`{"input_tokens_details":{"cached_tokens":0}}`, ""},
+		{`{"input_tokens_details":{"cached_tokens":128}}`, "quality_cache_hit"},
+		{`{"input_tokens_details":{"cached_tokens":0},"prompt_cache_hit_tokens":64}`, "quality_cache_hit"},
+		{`{"input_tokens":1888}`, "quality_cache_unverified"},
+		{`{"input_tokens_details":{"cached_tokens":null}}`, "quality_cache_unverified"},
+	} {
+		s, repo, up := newQualityFixture()
+		up.rawStream = "data: " + `{"type":"response.output_text.delta","delta":"20"}` + "\n\ndata: " +
+			`{"type":"response.completed","response":{"status":"completed","usage":` + tc.usage + "}}\n\n"
+		s.run(AccountQualityRun{ID: 1, AccountID: 7, Spec: qualityTestSpec()})
+		s.Stop()
+		require.Equal(t, tc.diagnostic == "", repo.outcome.ConfirmedFailure)
+		require.Equal(t, tc.diagnostic, repo.outcome.Results[0].ErrorCode)
+		if tc.diagnostic != "" {
+			require.Nil(t, repo.outcome.Results[0].Passed)
+			require.Empty(t, repo.outcome.Results[0].Answer)
+		}
+	}
+}
+
+func TestQualityRequestsStartFresh(t *testing.T) {
+	for _, mode := range []string{"minimal", "codex"} {
+		var previous string
+		for range 2 {
+			req, err := http.NewRequest("POST", "https://chatgpt.com/backend-api/codex/responses", strings.NewReader(`{"model":"gpt-6","conversation":"old","previous_response_id":"old","prompt_cache_key":"old","input":"old"}`))
+			require.NoError(t, err)
+			req.Header.Set("session_id", "old")
+			req.Header.Set("X-Codex-Turn-State", "old")
+			call := qualityCall{turn: accountquality.Turn{Prompt: "test question", ContextMode: mode, Effort: "none"}, account: &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}}
+			require.NoError(t, call.patch(req))
+			var body map[string]any
+			require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
+			session := req.Header.Get("Session-Id")
+			require.NotEmpty(t, session)
+			require.NotEqual(t, "old", session)
+			require.NotEqual(t, previous, session)
+			require.Equal(t, session, body["prompt_cache_key"])
+			require.Equal(t, false, body["store"])
+			require.NotContains(t, body, "conversation")
+			require.NotContains(t, body, "previous_response_id")
+			require.Empty(t, req.Header.Get("session_id"))
+			require.Empty(t, req.Header.Get("X-Codex-Turn-State"))
+			require.Contains(t, req.Header.Get("Cache-Control"), "no-store")
+			previous = session
+		}
+	}
 }
 
 func TestQualityQuarantineDoesNotSendStaleRetest(t *testing.T) {
@@ -214,7 +264,8 @@ func TestQualityResponsesScoreOnlyTheCompletedAnswer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, up := newQualityFixture()
 			defer s.Stop()
-			up.rawStream = "data: " + strings.Join(tc.events, "\n\ndata: ") + "\n\n"
+			stream := strings.Join(tc.events, "\n\ndata: ")
+			up.rawStream = "data: " + strings.ReplaceAll(stream, `"type":"response.completed","response":{`, `"type":"response.completed","response":{"usage":{"input_tokens_details":{"cached_tokens":0}},`) + "\n\n"
 			reply, err := s.tester.ExecuteQuality(context.Background(), 7, accountquality.Turn{Model: "alias", Prompt: "question", Effort: "none", ContextMode: "minimal"})
 			require.Equal(t, tc.err, err != nil)
 			require.Equal(t, tc.answer, reply.Text)
@@ -237,6 +288,30 @@ func TestQualityProtocolCompatibilityAndIdempotentSigning(t *testing.T) {
 	require.Equal(t, 32768, gemini["generationConfig"].(map[string]any)["thinkingConfig"].(map[string]any)["thinkingBudget"])
 	require.Error(t, qualityGeminiConfig(map[string]any{}, "gemini-3.1-pro", "ultra"))
 	require.NoError(t, qualityAntigravityClaudeConfig(map[string]any{}, "claude-sonnet-4-6", "low"))
+}
+
+func TestQualityProviderCacheControls(t *testing.T) {
+	for _, tc := range []struct{ platform, endpoint, body string }{
+		{PlatformAnthropic, "https://example.test/v1/messages", `{"model":"claude-sonnet-4-6","system":[{"type":"text","text":"system","cache_control":{"type":"ephemeral"}}],"cache_control":{},"messages":[]}`},
+		{PlatformAntigravity, "https://example.test/v1internal:streamGenerateContent", `{"model":"gemini-2.5-pro","request":{"contents":[],"cachedContent":"old-cache","sessionId":"-111"}}`},
+		{PlatformOpenAI, "https://api.openai.com/v1/responses", `{"model":"gpt-5.6","prompt_cache_retention":"24h"}`},
+	} {
+		req, err := http.NewRequest("POST", tc.endpoint, strings.NewReader(tc.body))
+		require.NoError(t, err)
+		call := qualityCall{turn: accountquality.Turn{Prompt: "question", Effort: "none", ContextMode: "minimal"}, account: &Account{Platform: tc.platform, Type: AccountTypeOAuth}}
+		require.NoError(t, call.patch(req))
+		patched, err := io.ReadAll(req.Body)
+		require.NoError(t, err)
+		for _, stale := range []string{"cache_control", "old-cache", "-111", "prompt_cache_retention"} {
+			require.NotContains(t, string(patched), stale)
+		}
+		if tc.platform == PlatformOpenAI {
+			require.Contains(t, string(patched), `"prompt_cache_options":{"mode":"explicit"}`)
+		}
+	}
+	call := &qualityCall{}
+	resp := &http.Response{StatusCode: 401, Header: http.Header{"X-Cache": {"HIT"}}, Body: http.NoBody}
+	require.Error(t, call.observeHTTP(resp), "a cached error must be rejected before native account handling")
 }
 
 func TestQualitySIWCUsesOnlyBoundToken(t *testing.T) {

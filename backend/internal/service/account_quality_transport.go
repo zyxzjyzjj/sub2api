@@ -3,9 +3,11 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -19,6 +21,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 type qualityCallKey struct{}
@@ -39,6 +42,7 @@ type qualityCall struct {
 	patched, complete, incomplete bool
 	terminated                    bool
 	inputUsage, outputUsage       bool
+	cacheUsageReported, cacheHit  bool
 	err                           error
 	status                        int
 	code, message                 string
@@ -114,6 +118,9 @@ func (s *AccountTestService) ExecuteQuality(ctx context.Context, accountID int64
 	if call.err != nil {
 		return reply, call.err
 	}
+	if call.cacheHit {
+		return accountquality.Reply{Usage: call.usage}, &accountquality.UpstreamError{Code: "quality_cache_hit", Message: "上游报告缓存命中，本次检测不参与判分"}
+	}
 	if !call.patched {
 		return reply, qualityUnsupported("This provider's probe did not execute the evaluation payload; no verdict was made")
 	}
@@ -130,6 +137,9 @@ func (s *AccountTestService) ExecuteQuality(ctx context.Context, accountID int64
 			message = redactQualityError(message, map[string]any{"password": account.Proxy.Password, "username": account.Proxy.Username})
 		}
 		return reply, &accountquality.UpstreamError{Status: call.status, Code: call.code, Message: message, Retryable: call.status == 408 || call.status >= 500}
+	}
+	if !call.cacheUsageReported {
+		return accountquality.Reply{Usage: call.usage}, &accountquality.UpstreamError{Code: "quality_cache_unverified", Message: "上游未提供有效的缓存读取量，本次检测不参与判分"}
 	}
 	return reply, nil
 }
@@ -184,7 +194,9 @@ func (q *qualityHTTPUpstream) Do(req *http.Request, proxy string, id int64, conc
 	}
 	response, err := q.HTTPUpstream.Do(req, proxy, id, concurrency)
 	if response != nil && call != nil {
-		call.observeHTTP(response)
+		if cacheErr := call.observeHTTP(response); cacheErr != nil {
+			return nil, cacheErr
+		}
 	}
 	return response, err
 }
@@ -197,7 +209,9 @@ func (q *qualityHTTPUpstream) DoWithTLS(req *http.Request, proxy string, id int6
 	}
 	response, err := q.HTTPUpstream.DoWithTLS(req, proxy, id, concurrency, profile)
 	if response != nil && call != nil {
-		call.observeHTTP(response)
+		if cacheErr := call.observeHTTP(response); cacheErr != nil {
+			return nil, cacheErr
+		}
 	}
 	return response, err
 }
@@ -230,6 +244,18 @@ func (q *qualityCall) patch(req *http.Request) (err error) {
 	}
 	prompt := q.turn.Prompt
 	path := strings.ToLower(req.URL.Path)
+	requestID := uuid.New()
+	// Account header overrides can include both spellings of Codex session headers.
+	// Remove continuation state before installing this turn's own headers.
+	for key := range req.Header {
+		switch strings.ReplaceAll(strings.ToLower(key), "_", "-") {
+		case "session-id", "thread-id", "conversation-id", "x-codex-window-id", "x-codex-turn-metadata", "x-codex-turn-state", "x-client-request-id", "previous-response-id", "x-previous-response-id", "idempotency-key", "if-none-match", "if-modified-since":
+			delete(req.Header, key)
+		}
+	}
+	for _, key := range []string{"conversation", "previous_response_id", "prompt_cache_key", "prompt_cache_retention", "prompt_cache_options", "client_metadata", "cache_control"} {
+		delete(payload, key)
+	}
 	if q.turn.SIWC {
 		metadata, _ := q.account.Credentials["siwc"].(map[string]any)
 		req.URL, _ = url.Parse("https://api.openai.com/v1/responses")
@@ -244,6 +270,9 @@ func (q *qualityCall) patch(req *http.Request) (err error) {
 				messages = append(messages, map[string]string{"role": "system", "content": q.turn.Instructions})
 			}
 			payload["messages"] = append(messages, map[string]string{"role": "user", "content": prompt})
+			if strings.EqualFold(req.URL.Hostname(), "api.openai.com") {
+				payload["prompt_cache_key"] = requestID.String()
+			}
 			delete(payload, "temperature")
 			delete(payload, "reasoning_effort")
 			if q.turn.Effort != "none" {
@@ -287,6 +316,11 @@ func (q *qualityCall) patch(req *http.Request) (err error) {
 			if nested, ok := payload["request"].(map[string]any); ok {
 				body = nested
 			}
+			delete(body, "cachedContent")
+			delete(body, "cached_content")
+			if _, ok := body["sessionId"]; ok {
+				body["sessionId"] = strconv.FormatInt(-int64(binary.BigEndian.Uint64(requestID[:8])>>1), 10)
+			}
 			body["contents"] = []any{map[string]any{"role": "user", "parts": []any{map[string]string{"text": prompt}}}}
 			if q.account.Platform != PlatformAntigravity {
 				delete(body, "systemInstruction")
@@ -324,6 +358,13 @@ func (q *qualityCall) patch(req *http.Request) (err error) {
 			if !q.account.IsOAuth() {
 				delete(payload, "system")
 			}
+			if system, ok := payload["system"].([]any); ok {
+				for _, item := range system {
+					if block, ok := item.(map[string]any); ok {
+						delete(block, "cache_control")
+					}
+				}
+			}
 			if q.turn.Instructions != "" {
 				parts, _ := payload["system"].([]any)
 				payload["system"] = append(parts, map[string]string{"type": "text", "text": q.turn.Instructions})
@@ -340,6 +381,25 @@ func (q *qualityCall) patch(req *http.Request) (err error) {
 			}
 		default:
 			return qualityUnsupported("No compatible text-evaluation protocol for this endpoint")
+		}
+	}
+	req.Header.Set("Cache-Control", "no-cache, no-store")
+	req.Header.Set("Pragma", "no-cache")
+	if req.Header.Get("X-Client-Request-Id") == "" {
+		req.Header.Set("X-Client-Request-Id", requestID.String())
+	}
+	if strings.HasSuffix(path, "/responses") || q.turn.SIWC {
+		if q.account.IsOpenAI() && (q.account.IsOAuth() || strings.EqualFold(req.URL.Hostname(), "api.openai.com")) {
+			if _, full := payload["prompt_cache_key"]; !full {
+				payload["prompt_cache_key"] = requestID.String()
+			}
+			if !q.turn.SIWC && q.account.IsOAuth() && req.Header.Get("Session-Id") == "" {
+				req.Header.Set("Session-Id", requestID.String())
+				req.Header.Set("Thread-Id", requestID.String())
+			}
+			if strings.EqualFold(req.URL.Hostname(), "api.openai.com") && qualityExplicitCacheModel(qualityString(payload["model"])) {
+				payload["prompt_cache_options"] = map[string]string{"mode": "explicit"}
+			}
 		}
 	}
 	data, err := json.Marshal(payload)
@@ -374,13 +434,25 @@ func (q *qualityCall) event(event TestEvent) {
 	}
 }
 
-func (q *qualityCall) observeHTTP(response *http.Response) {
+func (q *qualityCall) observeHTTP(response *http.Response) error {
 	q.mu.Lock()
+	defer q.mu.Unlock()
 	q.status = response.StatusCode
-	q.mu.Unlock()
+	// Native authentication and endpoint recovery can issue a second HTTP request.
+	// Evidence about the previous response cannot verify this response.
+	q.cacheUsageReported, q.cacheHit = false, false
+	age, _ := strconv.ParseInt(response.Header.Get("Age"), 10, 64)
+	if age > 0 || strings.Contains(strings.ToUpper(response.Header.Get("X-Cache")), "HIT") || strings.EqualFold(response.Header.Get("CF-Cache-Status"), "HIT") {
+		if response.Body != nil {
+			_ = response.Body.Close()
+		}
+		q.err = &accountquality.UpstreamError{Code: "quality_cache_hit", Message: "代理返回了缓存的响应，本次检测不参与判分"}
+		return q.err
+	}
 	if response.Body != nil {
 		response.Body = &qualityBody{ReadCloser: response.Body, call: q, jsonBody: !strings.Contains(response.Header.Get("Content-Type"), "event-stream")}
 	}
+	return nil
 }
 
 type qualityBody struct {
@@ -449,7 +521,11 @@ func (q *qualityCall) observeJSON(data map[string]any) {
 		q.err = err
 	}
 	if nested, ok := data["response"].(map[string]any); ok {
-		q.observeJSON(nested)
+		kind := qualityString(data["type"])
+		// Responses lifecycle snapshots may contain placeholder zero usage.
+		if kind != "response.created" && kind != "response.in_progress" {
+			q.observeJSON(nested)
+		}
 	}
 	if nested, ok := data["message"].(map[string]any); ok {
 		q.observeJSON(nested)
@@ -458,6 +534,11 @@ func (q *qualityCall) observeJSON(data map[string]any) {
 		q.observeJSON(delta)
 	}
 	if usage, ok := data["usage"].(map[string]any); ok {
+		q.observeCacheReads(usage, "cache_read_input_tokens", "prompt_cache_hit_tokens", "cached_tokens")
+		for _, key := range []string{"input_tokens_details", "prompt_tokens_details"} {
+			details, _ := usage[key].(map[string]any)
+			q.observeCacheReads(details, "cached_tokens")
+		}
 		_, input := usage["input_tokens"]
 		_, prompt := usage["prompt_tokens"]
 		_, output := usage["output_tokens"]
@@ -483,6 +564,7 @@ func (q *qualityCall) observeJSON(data map[string]any) {
 		}
 	}
 	if usage, ok := data["usageMetadata"].(map[string]any); ok {
+		q.observeCacheReads(usage, "cachedContentTokenCount")
 		_, input := usage["promptTokenCount"]
 		_, output := usage["candidatesTokenCount"]
 		if input && output {
@@ -689,6 +771,29 @@ func qualityNumber(v any) int64 {
 		return 0
 	}
 	return int64(number)
+}
+
+// The public Responses API supports explicit-only caching starting with GPT-5.6.
+// Custom endpoints and the Codex OAuth endpoint may reject this option.
+func qualityExplicitCacheModel(model string) bool {
+	version, _, _ := strings.Cut(strings.TrimPrefix(model, "gpt-"), "-")
+	if !strings.HasPrefix(model, "gpt-") {
+		return false
+	}
+	majorText, minorText, _ := strings.Cut(version, ".")
+	major, majorErr := strconv.Atoi(majorText)
+	minor, minorErr := strconv.Atoi(minorText)
+	return majorErr == nil && (major >= 6 || (major == 5 && minorErr == nil && minor >= 6))
+}
+
+func (q *qualityCall) observeCacheReads(usage map[string]any, fields ...string) {
+	for _, field := range fields {
+		count, ok := usage[field].(float64)
+		if ok && count >= 0 && math.Trunc(count) == count {
+			q.cacheUsageReported = true
+			q.cacheHit = q.cacheHit || count > 0
+		}
+	}
 }
 func redactQualityError(message string, credentials map[string]any) string {
 	for key, value := range credentials {

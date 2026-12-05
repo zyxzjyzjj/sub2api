@@ -191,6 +191,9 @@ func codexPrefix(thread uuid) []codexItem {
 	space := uuidV5(uuidOID, []byte(thread.String()))
 	instructions := codexContext.BaseInstructions
 	return []codexItem{
+		// Put the per-request identifier before the large, identical tool list.
+		// Older Codex endpoints can cache a shared prefix even with a fresh cache key.
+		codexMessage("msg_"+uuidV7().String(), "developer", "", 0, codexText{"generic.developer_instructions", "Evaluation request ID: " + thread.String()}),
 		{Type: "additional_tools", ID: "at_" + uuidV5(space, codexTools).String(), Role: "developer", Tools: codexTools},
 		codexMessage("msg_"+uuidV5(space, []byte(instructions)).String(), "developer", "", 0, codexText{"model.base_instructions", instructions}),
 	}
