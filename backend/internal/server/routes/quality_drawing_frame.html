@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<script>
+(() => {
+  if (window === parent || self.origin !== 'null') return;
+  const channel = new MessageChannel();
+  const port = channel.port1;
+  port.onmessage = ({ data }) => {
+    port.close();
+    if (!data || typeof data.html !== 'string' || data.html.length > 524288) return;
+    document.open();
+    if (!data.playing) {
+      // Install before drawing scripts so a JS-created canvas/SVG gets a frame
+      // before the thumbnail is held. The rest of the page can keep scrolling.
+      const timers = new Set();
+      const frames = new Set();
+      const timeout = window.setTimeout.bind(window);
+      const interval = window.setInterval.bind(window);
+      const raf = window.requestAnimationFrame.bind(window);
+      window.setTimeout = (fn, delay, ...args) => {
+        const id = timeout(() => { timers.delete(id); if (typeof fn === 'function') fn(...args); }, delay);
+        timers.add(id);
+        return id;
+      };
+      window.setInterval = (fn, delay, ...args) => {
+        const id = interval(fn, delay, ...args);
+        timers.add(id);
+        return id;
+      };
+      window.requestAnimationFrame = (fn) => {
+        const id = raf(t => { frames.delete(id); fn(t); });
+        frames.add(id);
+        return id;
+      };
+      addEventListener('load', () => raf(() => timeout(() => {
+        window.setInterval = window.setTimeout = window.requestAnimationFrame = () => 0;
+        for (const id of timers) clearTimeout(id);
+        for (const id of frames) cancelAnimationFrame(id);
+        timers.clear();
+        frames.clear();
+        for (const animation of document.getAnimations()) {
+          animation.pause();
+          animation.currentTime = 1000;
+        }
+        for (const svg of document.querySelectorAll('svg')) {
+          svg.setCurrentTime(1);
+          svg.pauseAnimations();
+        }
+      }, 1000)), { once: true });
+    }
+    document.write(data.html);
+    document.close();
+  };
+  parent.postMessage('account-quality-drawing-ready', new URL(location.href).origin, [channel.port2]);
+})();
+</script>

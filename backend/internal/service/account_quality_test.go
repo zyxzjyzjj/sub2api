@@ -55,6 +55,7 @@ type qualityUpstreamStub struct {
 	bodies     []string
 	auth, host string
 	status     int
+	rawStream  string
 }
 
 func (s *qualityUpstreamStub) Do(req *http.Request, _ string, _ int64, _ int) (*http.Response, error) {
@@ -72,6 +73,9 @@ func (s *qualityUpstreamStub) Do(req *http.Request, _ string, _ int64, _ int) (*
 		status = 200
 	}
 	data := "data: {\"type\":\"response.output_text.delta\",\"delta\":" + strconvQuoteQuality(answer) + "}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":2}}}\n\n"
+	if s.rawStream != "" {
+		data = s.rawStream
+	}
 	if status >= 400 {
 		data = `{"error":{"code":"subscription_sharing_user_not_eligible","message":"restricted"}}`
 	}
@@ -188,6 +192,34 @@ func TestQualityObserverRejectsTruncatedResponsesAndIgnoresThoughts(t *testing.T
 	require.True(t, q.terminated)
 	require.Equal(t, 1, q.usage.ReportedRequests)
 	require.Zero(t, q.usage.ReasoningReportedRequests)
+}
+
+func TestQualityResponsesScoreOnlyTheCompletedAnswer(t *testing.T) {
+	const commentary = `{"type":"message","phase":"commentary","content":[{"type":"output_text","text":"possibly 21"}]}`
+	const final = `{"type":"message","phase":"final_answer","content":[{"type":"output_text","text":"20"}]}`
+	const done = `{"type":"response.completed","response":{"status":"completed","output":[]}}`
+	for _, tc := range []struct {
+		name   string
+		events []string
+		answer string
+		err    bool
+	}{
+		{"done_items_without_deltas", []string{`{"type":"response.output_item.done","output_index":0,"item":` + commentary + `}`, `{"type":"response.output_item.done","output_index":1,"item":` + final + `}`, done}, "20", false},
+		{"authoritative_final", []string{`{"type":"response.output_text.delta","delta":"21"}`, `{"type":"response.completed","response":{"output":[{"type":"reasoning","content":[{"text":"21"}]},` + commentary + "," + final + `]}}`}, "20", false},
+		{"indexed_deltas", []string{`{"type":"response.output_item.added","output_index":0,"item":{"type":"message","phase":"commentary"}}`, `{"type":"response.output_text.delta","output_index":0,"delta":"21"}`, `{"type":"response.output_text.delta","output_index":1,"delta":"20"}`, done}, "20", false},
+		{"tool_only", []string{`{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call"}}`, done}, "", true},
+		{"commentary_only", []string{`{"type":"response.completed","response":{"output":[` + commentary + `]}}`}, "", false},
+		{"conflicting_status", []string{`{"type":"response.completed","response":{"status":"failed"}}`}, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, up := newQualityFixture()
+			defer s.Stop()
+			up.rawStream = "data: " + strings.Join(tc.events, "\n\ndata: ") + "\n\n"
+			reply, err := s.tester.ExecuteQuality(context.Background(), 7, accountquality.Turn{Model: "alias", Prompt: "question", Effort: "none", ContextMode: "minimal"})
+			require.Equal(t, tc.err, err != nil)
+			require.Equal(t, tc.answer, reply.Text)
+		})
+	}
 }
 
 func TestQualityProtocolCompatibilityAndIdempotentSigning(t *testing.T) {

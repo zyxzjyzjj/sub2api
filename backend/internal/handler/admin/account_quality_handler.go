@@ -335,6 +335,22 @@ func (h *AccountHandler) QualityReview(c *gin.Context) {
 		response.BadRequest(c, "Provide an explicit review verdict")
 		return
 	}
+	if !*body.Passed && adminaccess.RestrictedFromContext(c.Request.Context()) != nil {
+		policy, policyErr := h.qualityService.Policy(c.Request.Context(), id)
+		if policyErr != nil {
+			response.ErrorFrom(c, policyErr)
+			return
+		}
+		if policy.Enabled {
+			groups := []*int64{policy.NormalGroupID, policy.QuarantineGroupID}
+			for i := range policy.OriginalGroups {
+				groups = append(groups, &policy.OriginalGroups[i].GroupID)
+			}
+			if !h.qualityGroupPermission(c, id, groups) {
+				return
+			}
+		}
+	}
 	if err = h.qualityService.Review(c.Request.Context(), id, runID, *body.Passed, body.Reason); err != nil {
 		response.BadRequest(c, err.Error())
 		return

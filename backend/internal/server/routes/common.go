@@ -1,13 +1,26 @@
 package routes
 
 import (
+	_ "embed"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 )
 
+//go:embed quality_drawing_frame.html
+var qualityDrawingFrame []byte
+
 // RegisterCommonRoutes 注册通用路由（健康检查、状态等）
 func RegisterCommonRoutes(r *gin.Engine) {
+	// The frame serves only a fixed bootstrap. An opaque sandbox also applies
+	// when opened directly. Drawings arrive over a one-use channel from the UI.
+	r.GET("/api/v1/quality/drawing-frame", func(c *gin.Context) {
+		c.Header("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
+		c.Header("X-Frame-Options", "SAMEORIGIN")
+		c.Header("Referrer-Policy", "no-referrer")
+		c.Data(http.StatusOK, "text/html; charset=utf-8", qualityDrawingFrame)
+	})
+
 	// 健康检查
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})

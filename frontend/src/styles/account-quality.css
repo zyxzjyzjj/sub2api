@@ -231,7 +231,11 @@ details[open] > summary > .quality-chevron, .quality-account.open .quality-accou
 .quality-ranking-row { display: grid; grid-template-columns: minmax(100px, 1fr) 1fr 48px; align-items: center; gap: 12px; padding-top: 10px; font-size: 12px; }
 .quality-ranking-row progress { height: 5px; width: 100%; accent-color: var(--quality-accent); }
 .quality-ranking-row:first-of-type progress { accent-color: var(--quality-success); }
-.quality-preview { width: 100%; height: 420px; border: 1px solid var(--quality-control-line); border-radius: 9px; background: white; }
+.quality-drawing { position: relative; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 8px; outline: 1px solid var(--quality-control-line); background: white; }
+.quality-drawing iframe { position: absolute; inset: 0; width: 800px; min-width: 800px; max-width: none; height: 600px; margin: 0; border: 0; transform-origin: top left; }
+.quality-drawing-button { position: absolute; inset: 0; width: 100%; height: 100%; cursor: zoom-in; }
+.quality-drawing-button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+.quality-history-card > .quality-drawing { margin: 0 12px 12px; width: calc(100% - 24px); }
 .quality-spin { animation: quality-spin 1s linear infinite; }
 @keyframes quality-spin { to { transform: rotate(360deg); } }
 @media (max-width: 1200px) {
@@ -283,7 +287,6 @@ details[open] > summary > .quality-chevron, .quality-account.open .quality-accou
   .quality-history-card-body { padding: 10px; }
   .quality-legend { gap: 8px 12px; }
   .quality-pagination { padding-inline: 12px; }
-  .quality-preview { height: 300px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .quality-workspace *, .quality-verdict * { transition: none !important; animation-duration: 0s !important; }

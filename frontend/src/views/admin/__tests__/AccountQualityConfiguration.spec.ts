@@ -40,6 +40,21 @@ beforeEach(() => {
 })
 
 describe('account quality configuration workflow', () => {
+  it('uses CPA defaults for a new OpenAI drawing and honors a saved configuration', async () => {
+    mocks.getAvailableModels.mockResolvedValue([{ id: 'first' }, { id: 'gpt-6.1-sol' }])
+    const wrapper = mountView(); await flushPromises()
+    await selectTest(wrapper, 'pelican'); await save(wrapper)
+    expect(mocks.savePlan.mock.calls[0]?.[1].spec).toMatchObject({ test: 'pelican', model: 'gpt-6.1-sol', effort: 'low', timeout_seconds: 600 })
+    wrapper.unmount()
+    const previous = plan(11, 1, 'pelican')
+    previous.spec.effort = 'none'; previous.spec.timeout_seconds = 300
+    stored.set(1, [previous])
+    const reloaded = mountView(); await flushPromises()
+    await selectTest(reloaded, 'pelican')
+    await reloaded.get('[data-testid="quality-run"]').trigger('click'); await flushPromises()
+    expect(mocks.run).toHaveBeenCalledWith(1, expect.objectContaining({ model: 'saved-model', effort: 'none', timeout_seconds: 300 }))
+  })
+
   it('saves custom settings independently without starting tests or enabling a schedule', async () => {
     const wrapper = mountView(); await flushPromises()
     expect(wrapper.get('[data-testid="quality-save-config"]').text()).toBe('saveConfiguration')

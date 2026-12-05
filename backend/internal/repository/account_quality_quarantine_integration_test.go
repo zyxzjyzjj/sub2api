@@ -376,3 +376,31 @@ func TestAccountQualityQuarantineGroupAndEvidenceRollbackTogether(t *testing.T) 
 	require.NoError(t, err)
 	require.Equal(t, "running", stored.State)
 }
+
+func TestAccountQualityQuarantineFailedDrawingReviewUsesGradedRetest(t *testing.T) {
+	ctx := context.Background()
+	repo, account, cfg := qualityQuarantineFixture(t)
+	spec := qualityRepositorySpec()
+	spec.Test, spec.Effort = "pelican", "high"
+	job := claimQualityRun(t, repo, account.ID, spec)
+	_, err := repo.Complete(ctx, *job, service.AccountQualityOutcome{Status: "review", Results: []accountquality.Result{{Test: "pelican", Status: "review", HTML: "<svg></svg>"}}}, qualityIdentity(t, repo, account))
+	require.NoError(t, err)
+	require.NoError(t, repo.Review(ctx, account.ID, job.ID, false, "unrecognizable scene"))
+	updated, err := repo.Detail(ctx, account.ID, job.ID)
+	require.NoError(t, err)
+	require.True(t, updated.Result.Reviewed)
+	require.Equal(t, "pelican", updated.Spec.Test)
+	require.Equal(t, "quarantined", updated.Result.Action)
+	require.False(t, updated.PausedAccount)
+	policy, err := repo.Policy(ctx, account.ID)
+	require.NoError(t, err)
+	require.Equal(t, "candy", policy.Spec.Test)
+	require.Equal(t, spec.Model, policy.Spec.Model)
+	require.Equal(t, spec.Effort, policy.Spec.Effort)
+	require.Zero(t, policy.FailureStreak)
+	loaded, err := repo.accounts.GetByID(ctx, account.ID)
+	require.NoError(t, err)
+	require.Equal(t, []int64{*cfg.QuarantineGroupID}, loaded.GroupIDs)
+	passed := true
+	timedQualityRetest(t, repo, account.ID, &passed)
+}

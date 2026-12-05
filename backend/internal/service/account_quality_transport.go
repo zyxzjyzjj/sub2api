@@ -34,6 +34,7 @@ type qualityCall struct {
 	visibleText                   strings.Builder
 	visibleProtocol               bool
 	finalText                     string
+	responses                     qualityResponseOutput
 	usage                         accountquality.Usage
 	patched, complete, incomplete bool
 	terminated                    bool
@@ -102,6 +103,9 @@ func (s *AccountTestService) ExecuteQuality(ctx context.Context, accountID int64
 	}
 	if call.visibleProtocol {
 		text = call.visibleText.String()
+	}
+	if call.responses.active {
+		text = call.responses.answer()
 	}
 	reply := accountquality.Reply{Text: text, Usage: call.usage}
 	if ctx.Err() != nil {
@@ -256,6 +260,7 @@ func (q *qualityCall) patch(req *http.Request) (err error) {
 				if e != nil {
 					return e
 				}
+				payload = nil // Discard instructions from the generic connection probe.
 				if e = json.Unmarshal(data, &payload); e != nil {
 					return e
 				}
@@ -266,6 +271,7 @@ func (q *qualityCall) patch(req *http.Request) (err error) {
 					req.Header[key] = values
 				}
 			} else {
+				payload["store"] = false
 				payload["input"] = []map[string]string{{"role": "user", "content": prompt}}
 				delete(payload, "instructions")
 				if q.turn.Instructions != "" {
@@ -353,7 +359,7 @@ func (q *qualityCall) patch(req *http.Request) (err error) {
 func (q *qualityCall) event(event TestEvent) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if event.Type == "content" {
+	if event.Type == "content" && !q.responses.active && !q.visibleProtocol {
 		if q.text.Len()+len(event.Text) > accountquality.MaxOutputBytes {
 			q.err = errors.New("model output exceeds 8 MiB")
 			return
@@ -439,6 +445,9 @@ func (b *qualityBody) parse(line []byte) {
 }
 
 func (q *qualityCall) observeJSON(data map[string]any) {
+	if err := q.responses.observe(data); err != nil {
+		q.err = err
+	}
 	if nested, ok := data["response"].(map[string]any); ok {
 		q.observeJSON(nested)
 	}
@@ -499,10 +508,10 @@ func (q *qualityCall) observeJSON(data map[string]any) {
 		}
 	}
 	kind, status, stop := qualityString(data["type"]), qualityString(data["status"]), qualityString(data["stop_reason"])
-	if kind == "response.completed" || status == "completed" || kind == "message_stop" || stop == "end_turn" || stop == "stop_sequence" {
+	if kind == "response.completed" || kind == "response.done" || status == "completed" || kind == "message_stop" || stop == "end_turn" || stop == "stop_sequence" {
 		q.terminated = true
 	}
-	if kind == "response.incomplete" || kind == "response.failed" || status == "incomplete" || status == "failed" || stop == "max_tokens" || stop == "tool_use" || stop == "refusal" || stop == "pause_turn" {
+	if (q.responses.active && (q.responses.unusable || data["error"] != nil)) || kind == "response.incomplete" || kind == "response.failed" || status == "incomplete" || status == "failed" || stop == "max_tokens" || stop == "tool_use" || stop == "refusal" || stop == "pause_turn" {
 		q.incomplete = true
 	}
 	if choices, ok := data["choices"].([]any); ok {
@@ -546,26 +555,6 @@ func (q *qualityCall) observeJSON(data map[string]any) {
 			} else if finish != "" {
 				q.incomplete = true
 			}
-		}
-	}
-	if output, ok := data["output"].([]any); ok {
-		var text strings.Builder
-		for _, item := range output {
-			m, _ := item.(map[string]any)
-			itemType := qualityString(m["type"])
-			if itemType != "" && itemType != "message" && itemType != "reasoning" {
-				q.incomplete = true
-			}
-			parts, _ := m["content"].([]any)
-			for _, part := range parts {
-				p, _ := part.(map[string]any)
-				if value, ok := p["text"].(string); ok && text.Len()+len(value) <= accountquality.MaxOutputBytes {
-					_, _ = text.WriteString(value)
-				}
-			}
-		}
-		if text.Len() > 0 {
-			q.finalText = text.String()
 		}
 	}
 	if kind == "message" {

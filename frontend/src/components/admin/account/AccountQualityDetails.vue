@@ -29,7 +29,7 @@
         <div v-if="result.html" class="space-y-2">
           <div class="flex items-center justify-between gap-3"><h4 class="text-sm font-semibold">{{ q('preview') }}</h4><button class="quality-button ghost small" @click="animationIndex = animationIndex === index ? null : index"><Icon name="play" size="xs" aria-hidden="true" />{{ q(animationIndex === index ? 'stopAnimation' : 'play') }}</button></div>
           <p class="quality-muted">{{ q('previewHint') }}</p>
-          <iframe :key="`${run.id}-${index}-${animationIndex === index}`" :title="q('preview')" :sandbox="animationIndex === index ? 'allow-scripts' : ''" referrerpolicy="no-referrer" :srcdoc="qualityPreviewDocument(result.html, animationIndex === index)" class="quality-preview"></iframe>
+          <AccountQualityDrawing :key="`${run.id}-${index}`" :html="result.html" :playing="animationIndex === index" :title="q('preview')" />
           <details><summary class="cursor-pointer text-sm">HTML / SVG</summary><pre class="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-gray-50 p-3 text-xs dark:bg-dark-800">{{ result.html }}</pre></details>
         </div>
         </div>
@@ -49,12 +49,13 @@ import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
+import AccountQualityDrawing from './AccountQualityDrawing.vue'
 import AccountQualityVerdict from './AccountQualityVerdict.vue'
 import AccountQualityMetrics from './AccountQualityMetrics.vue'
 import { qualityRunStatus } from '@/utils/accountQualityStatus'
 import '@/styles/account-quality.css'
 import { accountQualityAPI, type QualityRun } from '@/api/admin/accountQuality'
-import { qualityAnswerHTML, qualityPreviewDocument } from '@/utils/accountQualityPreview'
+import { qualityAnswerHTML } from '@/utils/accountQualityPreview'
 import { useAppStore } from '@/stores/app'
 
 const props = defineProps<{ run: QualityRun | null }>()
@@ -65,7 +66,7 @@ const q = (key: string) => t(`admin.accountQuality.${key}`)
 const reason = ref('')
 const busy = ref(false)
 const animationIndex = ref<number | null>(null)
-watch(() => props.run?.id, () => { reason.value = ''; animationIndex.value = null })
+watch(() => props.run?.id, () => { reason.value = ''; animationIndex.value = 0 })
 const percent = (value: number | null) => value == null ? '—' : `${(value * 100).toFixed(1)}%`
 async function review(passed: boolean) {
   if (!props.run || busy.value) return

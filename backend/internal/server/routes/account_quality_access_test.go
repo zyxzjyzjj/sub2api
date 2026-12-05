@@ -37,6 +37,8 @@ func (r *qualityRouteRepo) SavePolicy(_ context.Context, p service.AccountQualit
 	return &p, nil
 }
 
+func (r *qualityRouteRepo) Review(context.Context, int64, int64, bool, string) error { return nil }
+
 func (r *qualityRouteRepo) RestoreQuarantine(context.Context, int64, int64) error {
 	r.restores++
 	return nil
@@ -78,7 +80,7 @@ func TestQualityQuarantineRoutesRequireAllGroupPermissions(t *testing.T) {
 			admin := &qualityGroupRouteAdmin{scopedRouteAccounts{t: t}}
 			h := adminhandler.NewAccountHandler(admin, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 			normal, quarantine := int64(1), int64(3)
-			repo := &qualityRouteRepo{policy: &service.AccountQualityPolicy{AccountID: 1, NormalGroupID: &normal, QuarantineGroupID: &quarantine, Phase: "quarantined", OriginalGroups: []service.QualityOriginalGroup{{GroupID: tc.original}}}}
+			repo := &qualityRouteRepo{policy: &service.AccountQualityPolicy{AccountID: 1, Enabled: true, NormalGroupID: &normal, QuarantineGroupID: &quarantine, Phase: "quarantined", OriginalGroups: []service.QualityOriginalGroup{{GroupID: tc.original}}}}
 			quality := service.NewAccountQualityService(repo, &qualityRouteAccounts{}, nil, nil)
 			defer quality.Stop()
 			h.SetAccountQualityService(quality)
@@ -86,6 +88,7 @@ func TestQualityQuarantineRoutesRequireAllGroupPermissions(t *testing.T) {
 			RegisterAdminRoutes(r.Group("/api/v1"), &handler.Handlers{Admin: &handler.AdminHandlers{Account: h, Setting: adminhandler.NewSettingHandler(settings, nil, nil, nil, nil, nil, nil)}}, auth, middleware.AuditLogMiddleware(func(c *gin.Context) { c.Next() }), middleware.StepUpAuthMiddleware(func(c *gin.Context) { c.Next() }), nil, nil)
 			for _, request := range []struct{ method, path, body string }{
 				{"PUT", "/accounts/1/quality/quarantine", `{"enabled":true,"normal_group_id":1,"quarantine_group_id":3,"revision":0,"phase":"stopped","failure_streak":5}`},
+				{"POST", "/accounts/1/quality/runs/12/review", `{"passed":false,"reason":"fixture verdict"}`},
 				{"POST", "/accounts/1/quality/quarantine/restore", `{"revision":0}`},
 			} {
 				req := httptest.NewRequest(request.method, "/api/v1/admin"+request.path, strings.NewReader(request.body))

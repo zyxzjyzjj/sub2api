@@ -442,7 +442,7 @@ func (r *accountQualityRepository) finish(ctx context.Context, run service.Accou
 		outcome.Message = "Account quarantine settings changed"
 	}
 	eligible := newState == "completed" && planValid && identity != "" && identity == currentIdentity && account.IsActive() && account.Schedulable && !account.IsQualityPaused()
-	quarantineTest := service.QualityQuarantineTest(run.Spec.Test)
+	quarantineTest := service.QualityQuarantineTest(run.Spec.Test) || (review != nil && run.Spec.Test == "pelican")
 	paused := outcome.ConfirmedFailure && run.Spec.StopOnFailure && eligible && policy.Phase == "normal" && (!policy.Enabled || !quarantineTest)
 	routingChanged := false
 	if policy.Enabled && quarantineTest || policy.Phase != "normal" {

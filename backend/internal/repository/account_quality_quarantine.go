@@ -366,7 +366,8 @@ func scheduleQuarantineDue(ctx context.Context, tx *sql.Tx) error {
 // Called with the completed run, account and policy locked. It never changes
 // other logical accounts or evaluates a manual retry as another timed sample.
 func (r *accountQualityRepository) quarantineTransition(ctx context.Context, client *dbent.Client, account *service.Account, p *service.AccountQualityPolicy, run service.AccountQualityRun, out *service.AccountQualityOutcome, identity string, eligible bool) (paused, changed bool, err error) {
-	if !p.Enabled || p.Revision != run.PolicyRevision || !service.QualityQuarantineTest(run.Spec.Test) || !run.Spec.StopOnFailure {
+	drawingReview := p.Phase == "normal" && run.Spec.Test == "pelican" && out.Reviewed
+	if !p.Enabled || p.Revision != run.PolicyRevision || (!service.QualityQuarantineTest(run.Spec.Test) && !drawingReview) || !run.Spec.StopOnFailure {
 		return false, false, nil
 	}
 	if p.Phase == "stopped" || p.Phase == "blocked" {
@@ -395,6 +396,10 @@ func (r *accountQualityRepository) quarantineTransition(ctx context.Context, cli
 		return block("Account identity or groups changed during quarantine; automatic actions stopped")
 	}
 	verdict := qualityCycleVerdict(*out)
+	if drawingReview && out.Status == "wrong" && out.ConfirmedFailure {
+		passed := false
+		verdict = &passed
+	}
 	if !eligible {
 		verdict = nil
 	}
@@ -415,6 +420,10 @@ func (r *accountQualityRepository) quarantineTransition(ctx context.Context, cli
 		p.SuccessStreak = 0
 		p.FailureStreak = 0
 		spec := run.Spec
+		if drawingReview {
+			// Drawings need a human verdict. Use the same model and effort for a graded timed retest.
+			spec.Test = "candy"
+		}
 		spec.Runs = 1
 		spec.FailureThreshold = 1
 		spec.RetestPaused = false

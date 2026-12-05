@@ -42,7 +42,7 @@
             </div>
             <div class="quality-options">
               <label class="quality-toggle"><input v-model="planEnabled" type="checkbox" data-testid="quality-schedule-enabled" /><span>{{ q('enableSchedule') }}</span></label>
-              <label><input v-model="form.stop_on_failure" type="checkbox" />{{ q(usesQuarantine ? 'actOnFailure' : 'stopOnFailure') }}</label>
+              <label><input v-model="form.stop_on_failure" type="checkbox" />{{ q(state?.quarantine_policy?.enabled && form.test !== 'siwc' ? 'actOnFailure' : 'stopOnFailure') }}</label>
             </div>
             <div class="quality-fields">
               <label class="quality-field quality-model-field"><span>{{ q('model') }}</span><input v-model.trim="form.model" list="quality-models" required maxlength="200" :placeholder="q('modelPlaceholder')" /><datalist id="quality-models"><option v-for="model in models" :key="model.id" :value="model.id">{{ model.display_name }}</option></datalist></label>
@@ -128,9 +128,12 @@
                 <div class="quality-history-heading"><h4>{{ q('history') }}</h4><button type="button" class="quality-text-button" :disabled="busy || !row.runs.length" @click="clearHistory">{{ q('clear') }}</button></div>
                 <p v-if="row.account.id === currentID && stateLoading" class="quality-empty compact">{{ t('common.loading') }}</p>
                 <div v-else-if="row.runs.length" class="quality-history-grid">
-                  <article v-for="run in row.runs" :key="run.id" class="quality-history-card" :data-testid="`quality-history-run-${run.id}`">
+                  <article v-for="(run, runIndex) in row.runs" :key="run.id" class="quality-history-card" :data-testid="`quality-history-run-${run.id}`">
                     <div class="quality-history-card-head"><span><Icon name="calendar" size="xs" aria-hidden="true" /><time class="quality-mono">{{ formatTime(run.created_at) }}</time></span><span class="quality-record-model"><Icon name="sparkles" size="xs" aria-hidden="true" /><span class="quality-mono">{{ run.spec.model }}<span v-if="run.spec.effort !== 'none'"> ({{ run.spec.effort }})</span></span></span><span class="quality-record-source">{{ q(run.quarantine_cycle ? 'quarantineRetest' : run.plan_revision ? 'scheduled' : 'manual') }}</span></div>
                     <div class="quality-history-card-body"><div><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(run)" :reviewed="run.result.reviewed" /><span v-if="run.result.action" class="quality-tag">{{ q(run.result.action) }}</span><span v-if="run.paused_account" class="quality-tag paused">{{ q('pausedShort') }}</span><span v-if="run.result.status === 'review'" class="quality-review-note">{{ q('review') }}</span><AccountQualityMetrics v-if="run.result.results?.length" :results="run.result.results" /><p v-if="run.result.message" class="quality-result-message">{{ run.result.message }}</p></div><button type="button" class="quality-button ghost small" :disabled="busy" @click="openDetails(run)"><Icon name="eye" size="xs" aria-hidden="true" />{{ q('details') }}</button></div>
+                    <AccountQualityDrawing v-if="form.test === 'pelican' && runIndex < 4 && run.state === 'completed' && (run.result.status === 'review' || run.result.reviewed)" :html="drawings.get(run.id)" :title="q('preview')" @visible="loadDrawing(run)">
+                      <button type="button" class="quality-drawing-button" :aria-label="q('openDrawing')" @click="openDetails(run)"></button>
+                    </AccountQualityDrawing>
                   </article>
                 </div>
                 <p v-else class="quality-empty compact">{{ q('noHistory') }}</p>
@@ -154,6 +157,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
+import AccountQualityDrawing from '@/components/admin/account/AccountQualityDrawing.vue'
 import AccountQualityDetails from '@/components/admin/account/AccountQualityDetails.vue'
 import AccountQualityVerdict from '@/components/admin/account/AccountQualityVerdict.vue'
 import AccountQualityMetrics from '@/components/admin/account/AccountQualityMetrics.vue'
@@ -172,7 +176,14 @@ const router = useRouter()
 const q = (key: string, args: Record<string, string | number> = {}) => t(`admin.accountQuality.${key}`, args)
 const tests: QualityTest[] = ['candy', 'fingerprint', 'pelican', 'siwc']
 const efforts = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
-const defaultSpec = (test: QualityTest, model = ''): QualityRequest => ({ test, model, effort: 'none', variant: 'original', context_mode: 'auto', runs: 1, failure_threshold: 2, stop_on_failure: true, timeout_seconds: 300, sample_concurrency: 1, fingerprint_confidence: 0.8, retest_paused: false })
+const defaultSpec = (test: QualityTest, model = ''): QualityRequest => ({ test, model, effort: 'none', variant: 'original', context_mode: 'auto', runs: 1, failure_threshold: 2, stop_on_failure: true, timeout_seconds: test === 'pelican' || test === 'candy' ? 600 : test === 'siwc' ? 60 : 300, sample_concurrency: 1, fingerprint_confidence: 0.8, retest_paused: false })
+function newSpec(test: QualityTest): QualityRequest {
+  const candidates = models.value.filter(model => !['siwc', 'fingerprint'].includes(test) || !/[()]/.test(model.id))
+  const model = candidates.find(item => item.id === 'gpt-6.1-sol') ?? candidates[0]
+  const spec = defaultSpec(test, model?.id)
+  if (state.value?.platform === 'openai' && (test === 'candy' || test === 'pelican')) spec.effort = 'low'
+  return spec
+}
 const form = reactive<QualityRequest>(defaultSpec('candy'))
 const settingsForm = ref<HTMLFormElement>()
 const accounts = ref<AccountListItem[]>([])
@@ -188,6 +199,19 @@ let pendingCursor = 0
 const state = ref<QualityState | null>(null)
 const metadata = ref<QualityMetadata | null>(null)
 const detail = ref<QualityRun | null>(null)
+// The history API returns summaries. Fetch at most the four newest visible
+// thumbnails per expanded account and keep only their first drawing.
+const drawings = reactive(new Map<number, string>())
+const drawingLoads = new Set<number>()
+async function loadDrawing(run: QualityRun) {
+  if (drawings.has(run.id) || drawingLoads.has(run.id)) return
+  drawingLoads.add(run.id)
+  try {
+    const value = await accountQualityAPI.detail(run.account_id, run.id)
+    if (!disposed && currentID.value === run.account_id) drawings.set(run.id, value.result.results?.find(item => item.html)?.html ?? '')
+  } catch { /* Details provides an explicit retry with feedback. */ }
+  finally { drawingLoads.delete(run.id) }
+}
 const listLoading = ref(false)
 const stateLoading = ref(false)
 const busy = ref(false)
@@ -275,13 +299,13 @@ function loadEditor() {
   const plan = matching.find(value => value.enabled) ?? matching[0]
   if (plan) applyPlan(plan)
   else {
-    Object.assign(form, defaultSpec(form.test, models.value[0]?.id))
+    Object.assign(form, newSpec(form.test))
     interval.value = 360; planEnabled.value = false; editingPlan.value = null; savedSignature.value = ''
   }
 }
 function selectTest(test: QualityTest) {
   if (test === form.test || busy.value) return
-  rememberEditor(); Object.assign(form, defaultSpec(test, models.value[0]?.id)); loadEditor()
+  rememberEditor(); Object.assign(form, newSpec(test)); loadEditor()
 }
 function navigateTests(event: KeyboardEvent, test: QualityTest) {
   let index = tests.indexOf(test)
@@ -316,12 +340,13 @@ function searchAccounts() { page.value = 1; void loadAccounts() }
 async function selectAccount(id: number) {
   if (currentID.value === id || busy.value) return
   rememberEditor()
+  drawings.clear()
   currentID.value = id; expandedID.value = id; state.value = null; models.value = []; editingPlan.value = null; detail.value = null; detailVersion++; loadError.value = ''
   editorReady = false
   Object.assign(form, defaultSpec(form.test)); interval.value = 360; planEnabled.value = false; savedSignature.value = ''
   Object.assign(policyForm, defaultPolicy()); savedPolicySignature.value = JSON.stringify(policyForm)
   void router.replace({ query: { ...route.query, account: String(id) } })
-  const modelPromise = accountsAPI.getAvailableModels(id).then(value => { if (!disposed && currentID.value === id) { models.value = value; if (!form.model && value[0]) form.model = value[0].id } }).catch(() => { /* Custom model IDs remain usable when discovery is unsupported. */ })
+  const modelPromise = accountsAPI.getAvailableModels(id).then(value => { if (!disposed && currentID.value === id) { models.value = value; if (!form.model) form.model = newSpec(form.test).model } }).catch(() => { /* Custom model IDs remain usable when discovery is unsupported. */ })
   await Promise.all([refreshState(false), modelPromise])
 }
 async function refreshState(quiet = true) {

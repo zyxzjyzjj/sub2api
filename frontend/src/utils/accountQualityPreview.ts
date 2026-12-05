@@ -8,33 +8,30 @@ export function qualityAnswerHTML(answer: string): string {
   })
 }
 
-// The caller MUST also apply an opaque iframe sandbox. Animation scripts are
-// opt-in, have no access to the parent, and cannot fetch external assets.
-export function qualityPreviewDocument(html: string, animate = false): string {
+// Serialize only for the isolated drawing frame. The admin document renders
+// ordinary answers through the separate Markdown sanitizer above.
+export function qualityPreviewDocument(html: string): string {
   const clean = DOMPurify.sanitize(html, {
     WHOLE_DOCUMENT: true,
-    ADD_TAGS: animate ? ['script'] : [],
-    FORBID_TAGS: ['iframe', 'object', 'embed', 'form', 'base', 'meta', 'link'],
-    FORBID_ATTR: ['srcset', 'action', 'formaction', 'target']
+    ADD_TAGS: ['script', 'use', 'animate', 'set'],
+    ADD_ATTR: ['keyPoints', 'pathLength'],
+    FORBID_TAGS: ['iframe', 'object', 'embed', 'form', 'base', 'meta', 'link', 'foreignObject'],
+    FORBID_ATTR: ['srcset', 'action', 'formaction', 'target', 'ping', 'autofocus']
   })
   const doc = new DOMParser().parseFromString(clean, 'text/html')
-  doc.querySelectorAll('script[src]').forEach(element => element.remove())
-  doc.querySelectorAll('[src], [href], [xlink\\:href]').forEach((element) => {
-    for (const name of ['src', 'href', 'xlink:href']) {
-      const value = element.getAttribute(name)
-      if (value && !value.startsWith('#') && !(/^data:image\/(?:png|jpeg|gif|webp);/i.test(value) && element.tagName.toLowerCase() !== 'script')) element.removeAttribute(name)
+  doc.querySelectorAll('script[src], script[href], script[xlink\\:href]').forEach(element => element.remove())
+  for (const element of doc.querySelectorAll('[src], [href], [xlink\\:href]')) {
+    for (const attr of ['src', 'href', 'xlink:href']) {
+      const value = element.getAttribute(attr)
+      if (!value) continue
+      const inlineImage = ['img', 'image'].includes(element.localName) && /^data:image\/(?:png|jpeg|gif|webp);/i.test(value)
+      if (!value.startsWith('#') && !inlineImage) element.removeAttribute(attr)
     }
-  })
-  const csp = "default-src 'none'; script-src " + (animate ? "'unsafe-inline'" : "'none'") + "; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'; navigate-to 'none'"
-  const policy = doc.createElement('meta')
-  policy.httpEquiv = 'Content-Security-Policy'
-  policy.content = csp
-  doc.head.prepend(policy)
-  if (!animate) {
-    doc.querySelectorAll('animate, animateMotion, animateTransform, set').forEach((element) => element.remove())
-    const style = doc.createElement('style')
-    style.textContent = '*,*::before,*::after{animation-play-state:paused!important;transition:none!important}'
-    doc.head.append(style)
+  }
+  // Animated references must meet the same restrictions as static references.
+  for (const node of doc.querySelectorAll('animate, set, animateTransform, animateMotion')) {
+    const attr = (node.getAttribute('attributeName') ?? '').toLowerCase()
+    if ((!attr && node.localName !== 'animateMotion') || attr.includes('href') || attr.startsWith('on') || ['src', 'style'].includes(attr)) node.remove()
   }
   return '<!doctype html>' + doc.documentElement.outerHTML
 }
