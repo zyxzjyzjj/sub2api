@@ -408,6 +408,8 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.POST("/:id/quality/plans", h.Admin.Account.QualitySavePlan)
 		accounts.PUT("/:id/quality/plans/:planID", h.Admin.Account.QualitySavePlan)
 		accounts.DELETE("/:id/quality/plans/:planID", h.Admin.Account.QualityDeletePlan)
+		accounts.PUT("/:id/quality/quarantine", h.Admin.Account.QualitySavePolicy)
+		accounts.POST("/:id/quality/quarantine/restore", h.Admin.Account.QualityRestoreQuarantine)
 		accounts.POST("/:id/recover-state", h.Admin.Account.RecoverState)
 		accounts.POST("/:id/refresh", h.Admin.Account.Refresh)
 		accounts.POST("/:id/apply-oauth-credentials", h.Admin.Account.ApplyOAuthCredentials)

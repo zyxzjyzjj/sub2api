@@ -65,6 +65,7 @@ export interface QualityOutcome {
   confirmed_failure: boolean
   message?: string
   reviewed?: boolean
+  action?: 'quarantined' | 'quarantine_retest' | 'recovered' | 'quarantine_stopped' | 'quarantine_blocked'
   review_reason?: string
 }
 export interface QualityRun {
@@ -80,7 +81,21 @@ export interface QualityRun {
   created_at: string
   started_at: string | null
   finished_at: string | null
+  quarantine_cycle?: number
 }
+export interface QualityPolicy {
+  account_id: number
+  enabled: boolean
+  normal_group_id: number | null
+  quarantine_group_id: number | null
+  revision: number
+  phase: 'normal' | 'quarantined' | 'stopped' | 'blocked'
+  success_streak: number
+  failure_streak: number
+  next_run_at: string | null
+  message: string
+}
+export type QualityPolicyInput = Pick<QualityPolicy, 'enabled' | 'normal_group_id' | 'quarantine_group_id' | 'revision'>
 export interface QualityPlan {
   id: number
   account_id: number
@@ -101,6 +116,8 @@ export interface QualityState {
   runs: QualityRun[]
   siwc_bound: boolean
   supports_siwc: boolean
+  group_ids?: number[]
+  quarantine_policy?: QualityPolicy
 }
 export interface QualityMetadata {
   candy_prompt: string
@@ -116,6 +133,8 @@ export const accountQualityAPI = {
   async detail(id: number, runID: number): Promise<QualityRun> { return (await apiClient.get(base(id) + `/runs/${runID}`)).data },
   async cancel(id: number): Promise<void> { await apiClient.post(base(id) + '/cancel') },
   async resume(id: number): Promise<void> { await apiClient.post(base(id) + '/resume') },
+  async savePolicy(id: number, policy: QualityPolicyInput): Promise<QualityPolicy> { return (await apiClient.put(base(id) + '/quarantine', policy)).data },
+  async restoreQuarantine(id: number, revision: number): Promise<void> { await apiClient.post(base(id) + '/quarantine/restore', { revision }) },
   async clear(id: number, test: QualityTest): Promise<void> { await apiClient.delete(base(id) + '/history', { params: { test } }) },
   async savePlan(id: number, plan: Pick<QualityPlan, 'spec' | 'enabled' | 'interval_minutes'>, planID?: number): Promise<QualityPlan> {
     return (await apiClient.request({ method: planID ? 'PUT' : 'POST', url: base(id) + '/plans' + (planID ? `/${planID}` : ''), data: plan })).data

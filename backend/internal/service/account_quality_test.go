@@ -33,6 +33,14 @@ type qualityRepoStub struct {
 	AccountQualityRepository
 	outcome   AccountQualityOutcome
 	completed bool
+	policy    *AccountQualityPolicy
+}
+
+func (r *qualityRepoStub) Policy(_ context.Context, id int64) (*AccountQualityPolicy, error) {
+	if r.policy != nil {
+		return r.policy, nil
+	}
+	return &AccountQualityPolicy{AccountID: id, Phase: "normal"}, nil
 }
 
 func (r *qualityRepoStub) Complete(_ context.Context, _ AccountQualityRun, out AccountQualityOutcome, _ string) (bool, error) {
@@ -88,6 +96,29 @@ func qualityTestSpec() accountquality.Request {
 	r := accountquality.Request{Model: "alias", ContextMode: "minimal", Effort: "none", StopOnFailure: true}
 	r.Defaults()
 	return r
+}
+
+func TestQualityQuarantineUsesOneVerdictPerScheduledRound(t *testing.T) {
+	s, repo, up := newQualityFixture()
+	defer s.Stop()
+	repo.policy = &AccountQualityPolicy{AccountID: 7, Enabled: true, Phase: "normal", Revision: 4}
+	up.answers = []string{"20", "20", "20", "20", "20"}
+	spec := qualityTestSpec()
+	spec.Runs = 5
+	spec.FailureThreshold = 5
+	s.run(AccountQualityRun{ID: 1, AccountID: 7, Spec: spec, PolicyRevision: 4})
+	require.Len(t, up.bodies, 1, "five failures must be five timed rounds, not five requests in the same job")
+	require.True(t, repo.outcome.ConfirmedFailure)
+	require.Len(t, repo.outcome.Results, 1)
+}
+
+func TestQualityQuarantineDoesNotSendStaleRetest(t *testing.T) {
+	s, repo, up := newQualityFixture()
+	defer s.Stop()
+	repo.policy = &AccountQualityPolicy{AccountID: 7, Enabled: true, Phase: "quarantined", Revision: 4, Cycle: 3, IdentityHash: "different-owner"}
+	s.run(AccountQualityRun{ID: 1, AccountID: 7, Spec: qualityTestSpec(), PolicyRevision: 4, QuarantineCycle: 3})
+	require.Empty(t, up.bodies)
+	require.False(t, repo.outcome.ConfirmedFailure)
 }
 
 func TestQualityRunConfirmationAndNoFalsePause(t *testing.T) {

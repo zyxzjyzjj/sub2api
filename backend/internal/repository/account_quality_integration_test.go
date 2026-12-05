@@ -36,6 +36,7 @@ func qualityRepositoryFixture(t *testing.T) (*accountQualityRepository, *service
 		_, _ = integrationDB.Exec(`DELETE FROM scheduler_outbox WHERE account_id=$1`, account.ID)
 		_, _ = integrationDB.Exec(`DELETE FROM account_quality_runs WHERE account_id=$1`, account.ID)
 		_, _ = integrationDB.Exec(`DELETE FROM account_quality_plans WHERE account_id=$1`, account.ID)
+		_, _ = integrationDB.Exec(`DELETE FROM account_quality_policies WHERE account_id=$1`, account.ID)
 		_, _ = integrationDB.Exec(`DELETE FROM accounts WHERE id=$1`, account.ID)
 	})
 	accounts := NewAccountRepository(testEntClient(t), integrationDB, nil)

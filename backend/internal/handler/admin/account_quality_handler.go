@@ -74,9 +74,118 @@ func (h *AccountHandler) scopedAdminQuality(c *gin.Context) {
 		h.QualitySavePlan(c)
 	case "DELETE " + base + "/:id/quality/plans/:planID":
 		h.QualityDeletePlan(c)
+	case "PUT " + base + "/:id/quality/quarantine":
+		h.QualitySavePolicy(c)
+	case "POST " + base + "/:id/quality/quarantine/restore":
+		h.QualityRestoreQuarantine(c)
 	default:
 		response.Error(c, http.StatusForbidden, "Quality test route is not permitted")
 	}
+}
+
+func (h *AccountHandler) qualityGroupPermission(c *gin.Context, id int64, ids []*int64) bool {
+	account, err := h.adminService.GetAccount(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, "Account not found")
+		return false
+	}
+	groups := append([]int64{}, account.GroupIDs...)
+	for _, value := range ids {
+		if value != nil {
+			groups = append(groups, *value)
+		}
+	}
+	if principal := adminaccess.RestrictedFromContext(c.Request.Context()); principal != nil {
+		scope := adminaccess.Account{ID: id, GroupIDs: account.GroupIDs, Type: account.Type, Platform: account.Platform}
+		if !principal.Policy.AllowsAccount("accounts.groups", scope) {
+			response.Error(c, http.StatusForbidden, "Account group management permission is required")
+			return false
+		}
+		for _, groupID := range groups {
+			if !principal.Policy.AllowsGroup("accounts.groups", scope, groupID) {
+				response.Error(c, http.StatusForbidden, "Normal, quarantine and original groups must all be within the permitted group scope")
+				return false
+			}
+		}
+	}
+	if err = h.adminService.ValidateAccountGroupBindings(c.Request.Context(), groups); err != nil {
+		response.BadRequest(c, err.Error())
+		return false
+	}
+	return true
+}
+
+func (h *AccountHandler) QualitySavePolicy(c *gin.Context) {
+	id, ok := h.qualityAccount(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		Enabled           bool   `json:"enabled"`
+		NormalGroupID     *int64 `json:"normal_group_id"`
+		QuarantineGroupID *int64 `json:"quarantine_group_id"`
+		Revision          int64  `json:"revision"`
+	}
+	if c.ShouldBindJSON(&body) != nil {
+		response.BadRequest(c, "Invalid account quarantine settings")
+		return
+	}
+	groups := []*int64{body.NormalGroupID, body.QuarantineGroupID}
+	if adminaccess.RestrictedFromContext(c.Request.Context()) != nil {
+		policy, err := h.qualityService.Policy(c.Request.Context(), id)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		for i := range policy.OriginalGroups {
+			groups = append(groups, &policy.OriginalGroups[i].GroupID)
+		}
+	}
+	if !h.qualityGroupPermission(c, id, groups) {
+		return
+	}
+	p, err := h.qualityService.SavePolicy(c.Request.Context(), service.AccountQualityPolicy{AccountID: id, Enabled: body.Enabled, NormalGroupID: body.NormalGroupID, QuarantineGroupID: body.QuarantineGroupID, Revision: body.Revision})
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	response.Success(c, p)
+}
+
+func (h *AccountHandler) QualityRestoreQuarantine(c *gin.Context) {
+	id, ok := h.qualityAccount(c)
+	if !ok {
+		return
+	}
+	value, err := h.qualityService.Snapshot(c.Request.Context(), id, "")
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	p, ok := value["quarantine_policy"].(*service.AccountQualityPolicy)
+	if !ok {
+		response.InternalError(c, "Quarantine settings unavailable")
+		return
+	}
+	groups := []*int64{p.NormalGroupID, p.QuarantineGroupID}
+	for i := range p.OriginalGroups {
+		groups = append(groups, &p.OriginalGroups[i].GroupID)
+	}
+	if !h.qualityGroupPermission(c, id, groups) {
+		return
+	}
+	var body struct {
+		Revision int64 `json:"revision"`
+	}
+	if c.ShouldBindJSON(&body) != nil {
+		response.BadRequest(c, "Invalid quarantine restore request")
+		return
+	}
+	if err = h.qualityService.RestoreQuarantine(c.Request.Context(), id, body.Revision); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	response.Success(c, gin.H{"restored": true})
 }
 
 func (h *AccountHandler) QualityMetadata(c *gin.Context) {

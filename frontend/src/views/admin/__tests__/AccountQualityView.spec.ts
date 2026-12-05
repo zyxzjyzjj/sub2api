@@ -4,6 +4,7 @@ import AccountQualityView from '../AccountQualityView.vue'
 
 enableAutoUnmount(afterEach)
 const mocks = vi.hoisted(() => ({ list: vi.fn(), state: vi.fn(), run: vi.fn(), savePlan: vi.fn(), getAvailableModels: vi.fn(), error: vi.fn() }))
+vi.mock('@/api/admin/groups', () => ({ groupsAPI: { getAll: vi.fn().mockResolvedValue([]) } }))
 vi.mock('@/api/admin/accounts', () => ({ accountsAPI: { list: mocks.list, getAvailableModels: mocks.getAvailableModels } }))
 vi.mock('@/api/admin/accountQuality', () => ({ accountQualityAPI: { state: mocks.state, run: mocks.run, savePlan: mocks.savePlan, metadata: vi.fn().mockResolvedValue(null) } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: mocks.error, showSuccess: vi.fn() }) }))

@@ -91,6 +91,15 @@ details[open] > summary > .quality-chevron, .quality-account.open .quality-accou
 .quality-button.danger { background: var(--quality-danger-soft); color: var(--quality-danger-ink); border-color: color-mix(in srgb, var(--quality-danger) 35%, transparent); }
 .quality-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .quality-config-body { min-width: 0; padding: 14px 16px 0; border: 0; }
+.quality-quarantine-config { margin-top: 14px; }
+.quality-quarantine-body { display: grid; gap: 12px; min-width: 0; padding: 14px 16px; border: 0; }
+.quality-quarantine-body > .quality-toggle { display: inline-flex; align-items: center; gap: 8px; width: fit-content; font-size: 13px; }
+.quality-quarantine-groups { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr); gap: 12px; align-items: end; max-width: 760px; }
+.quality-quarantine-arrow { margin-bottom: 9px; color: var(--quality-faint); }
+.quality-quarantine-flow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 10px 12px; border-radius: 8px; background: var(--quality-control); font-size: 11px; color: var(--quality-muted); }
+.quality-quarantine-flow strong { font-weight: 600; color: var(--quality-ink); }
+.quality-quarantine-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 12px; border: 1px solid var(--quality-control-line); border-radius: 8px; font-size: 12px; }
+.quality-quarantine-progress > p { width: 100%; font-size: 11px; color: var(--quality-muted); }
 .quality-config-target { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .quality-config-target > label { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .quality-config-target > label > span { flex: none; font-size: 12px; color: var(--quality-muted); }
@@ -245,6 +254,10 @@ details[open] > summary > .quality-chevron, .quality-account.open .quality-accou
   .quality-page-actions { gap: 0; }
   .quality-page-actions button { width: 26px; padding: 0; }
   .quality-intro { flex-wrap: wrap; gap: 6px; }
+  .quality-quarantine-config .quality-section-head { flex-wrap: wrap; gap: 10px; }
+  .quality-quarantine-groups { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .quality-quarantine-arrow { display: none; }
+  .quality-quarantine-body { padding-inline: 12px; }
   .quality-config .quality-section-head { flex-wrap: wrap; padding: 10px 12px; }
   .quality-config .quality-section-head h3 { font-size: 13px; }
   .quality-save-note { margin-left: 0; }

@@ -1,5 +1,16 @@
 export default {
   accountQuality: {
+    reloadPolicy: 'Load latest policy',
+    quarantineTitle: 'Group quarantine and recovery', quarantineEnable: 'Enable quarantine for this account', saveAccountPolicy: 'Save account policy', accountPolicySaved: 'Account quarantine policy saved',
+    normalGroup: 'Normal group (currently assigned)', quarantineGroup: 'Quarantine group after a failed test', selectGroup: 'Select a group', groupUnavailable: 'Group unavailable',
+    quarantineScope: 'Configured separately for each account. Applies to candy and fingerprint tests with account actions enabled. When disabled, the existing failure-pause rules apply.',
+    firstFailure: 'First failed test', quarantineAndRetest: 'Quarantine · retest every 10 minutes', fivePassRecover: '5 consecutive passes → restore normal groups', fiveFailStop: '5 consecutive failures → pause calls',
+    quarantineMembershipHint: 'Quarantine temporarily keeps only the quarantine group. Recovery restores all original memberships and priorities, including the selected normal group. The initial failure is excluded. Errors, 429 and inconclusive results break streaks without counting as failures. Disabling this policy stops retests without moving the account back.',
+    quarantinePhase_quarantined: 'Quarantine retesting', quarantinePhase_stopped: 'Paused after consecutive failures', quarantinePhase_blocked: 'Automatic actions suspended', quarantinePhase_normal: 'Normal',
+    quarantineStreaks: 'Consecutive passes {passed}/5 · failures {failed}/5', quarantineDisabled: 'Automatic retesting disabled', restoreGroups: 'Restore original groups',
+    restoreGroupsConfirm: 'Restore original groups and end quarantine? Unfinished quality tests will be cancelled. A pause caused by this quarantine is also cleared; other errors and cooldowns remain.', groupsRestored: 'Original groups restored',
+    twoDifferentGroups: 'Select two different normal and quarantine groups.', groupsLoadError: 'Could not load available groups', actOnFailure: 'Apply the quarantine policy after a failed test',
+    quarantineRetest: 'Quarantine retest', quarantined: 'Moved to quarantine', quarantine_retest: 'Quarantine retest', recovered: 'Normal groups restored', quarantine_stopped: 'Paused after failed retests', quarantine_blocked: 'Automatic actions suspended',
     pageTitle: 'Codex quality tests', pageSubtitle: 'Candy · Fingerprint · Pelican · SIWC',
     settingsTitle: 'Test settings and schedules', modelPlaceholder: 'Select or enter a model',
     candyIntro: 'Ask the model to solve a candy problem. An answer of', candyIntroEnd: 'is correct.',

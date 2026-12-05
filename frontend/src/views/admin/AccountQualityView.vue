@@ -42,15 +42,15 @@
             </div>
             <div class="quality-options">
               <label class="quality-toggle"><input v-model="planEnabled" type="checkbox" data-testid="quality-schedule-enabled" /><span>{{ q('enableSchedule') }}</span></label>
-              <label><input v-model="form.stop_on_failure" type="checkbox" />{{ q('stopOnFailure') }}</label>
+              <label><input v-model="form.stop_on_failure" type="checkbox" />{{ q(usesQuarantine ? 'actOnFailure' : 'stopOnFailure') }}</label>
             </div>
             <div class="quality-fields">
               <label class="quality-field quality-model-field"><span>{{ q('model') }}</span><input v-model.trim="form.model" list="quality-models" required maxlength="200" :placeholder="q('modelPlaceholder')" /><datalist id="quality-models"><option v-for="model in models" :key="model.id" :value="model.id">{{ model.display_name }}</option></datalist></label>
               <label class="quality-field"><span>{{ q('effort') }}</span><select v-model="form.effort" :disabled="form.test === 'fingerprint' || form.test === 'siwc'"><option value="none">{{ q('defaultEffort') }}</option><option v-for="effort in efforts" :key="effort" :value="effort">{{ effort }}</option></select></label>
-              <label class="quality-field"><span>{{ q('runsShort') }}</span><input v-model.number="form.runs" type="number" min="1" max="10" required /></label>
+              <label class="quality-field"><span>{{ q('runsShort') }}</span><input :value="usesQuarantine ? 1 : form.runs" type="number" min="1" max="10" required :disabled="usesQuarantine" @input="form.runs = Number(($event.target as HTMLInputElement).value)" /></label>
               <label class="quality-field"><span>{{ q('interval') }}</span><input v-model.number="interval" type="number" min="5" max="10080" required data-testid="quality-interval" /></label>
               <label class="quality-field"><span>{{ q('timeoutShort') }}</span><input v-model.number="form.timeout_seconds" type="number" min="30" max="1800" required /></label>
-              <label v-if="form.stop_on_failure && form.test !== 'pelican'" class="quality-field"><span>{{ q('confirmationsShort') }}</span><input v-model.number="form.failure_threshold" type="number" min="1" max="5" required /></label>
+              <label v-if="form.stop_on_failure && form.test !== 'pelican' && !usesQuarantine" class="quality-field"><span>{{ q('confirmationsShort') }}</span><input v-model.number="form.failure_threshold" type="number" min="1" max="5" required /></label>
             </div>
             <details class="quality-advanced">
               <summary><Icon name="chevronRight" size="xs" class="quality-chevron" aria-hidden="true" />{{ q('advancedSettings') }}</summary>
@@ -70,6 +70,25 @@
             <p>{{ q('saveHintShort') }}</p>
             <button type="button" class="quality-button ghost" :disabled="busy || stateLoading || !state || !selected.size" data-testid="quality-save-batch" @click="saveConfiguration(true)"><Icon name="copy" size="xs" aria-hidden="true" />{{ q('saveBatchConfigurations') }}</button>
           </div>
+        </form>
+
+        <form class="quality-card quality-quarantine-config" data-testid="quality-quarantine-form" @submit.prevent="savePolicy">
+          <div class="quality-section-head"><div class="quality-heading"><Icon name="shield" size="sm" aria-hidden="true" /><h3>{{ q('quarantineTitle') }}</h3><span class="quality-save-note" :class="{ dirty: policyDirty }" role="status">{{ q(policyDirty ? 'unsaved' : 'saved') }}</span></div><div class="quality-actions"><button v-if="state?.quarantine_policy && state.quarantine_policy.revision !== policyForm.revision" type="button" class="quality-button ghost" :disabled="busy" @click="reloadPolicy">{{ q('reloadPolicy') }}</button><button type="submit" class="quality-button" :disabled="busy || !state || stateLoading" data-testid="quality-save-policy">{{ q('saveAccountPolicy') }}</button></div></div>
+          <fieldset class="quality-quarantine-body" :disabled="busy || !state || stateLoading">
+            <label class="quality-toggle"><input v-model="policyForm.enabled" type="checkbox" data-testid="quality-quarantine-enabled" /><span>{{ q('quarantineEnable') }}</span></label>
+            <p class="quality-muted">{{ q('quarantineScope') }}</p>
+            <div v-if="policyForm.enabled || state?.quarantine_policy?.phase !== 'normal' && state?.quarantine_policy?.enabled" class="quality-quarantine-groups">
+              <label class="quality-field"><span>{{ q('normalGroup') }}</span><select v-model.number="policyForm.normal_group_id" :required="policyForm.enabled" :disabled="policyGroupsLocked" data-testid="quality-normal-group"><option :value="null" disabled>{{ q('selectGroup') }}</option><option v-for="group in normalGroupOptions" :key="group.id" :value="group.id">{{ group.name }}</option><option v-if="policyForm.normal_group_id && !normalGroupOptions.some(group => group.id === policyForm.normal_group_id)" :value="policyForm.normal_group_id" disabled>#{{ policyForm.normal_group_id }} · {{ q('groupUnavailable') }}</option></select></label>
+              <Icon name="arrowRight" size="sm" class="quality-quarantine-arrow" aria-hidden="true" />
+              <label class="quality-field"><span>{{ q('quarantineGroup') }}</span><select v-model.number="policyForm.quarantine_group_id" :required="policyForm.enabled" :disabled="policyGroupsLocked" data-testid="quality-quarantine-group"><option :value="null" disabled>{{ q('selectGroup') }}</option><option v-for="group in quarantineGroupOptions" :key="group.id" :value="group.id">{{ group.name }}</option><option v-if="policyForm.quarantine_group_id && !policyGroups.some(group => group.id === policyForm.quarantine_group_id)" :value="policyForm.quarantine_group_id" disabled>#{{ policyForm.quarantine_group_id }} · {{ q('groupUnavailable') }}</option></select></label>
+            </div>
+            <p v-if="groupsError" class="quality-detail-error" role="alert">{{ groupsError }}</p>
+            <div v-if="policyForm.enabled || state?.quarantine_policy?.phase !== 'normal' && state?.quarantine_policy?.enabled" class="quality-quarantine-flow"><span>{{ q('firstFailure') }}</span><Icon name="arrowRight" size="xs" aria-hidden="true" /><strong>{{ q('quarantineAndRetest') }}</strong><span>{{ q('fivePassRecover') }}</span><span>{{ q('fiveFailStop') }}</span></div>
+            <p v-if="policyForm.enabled" class="quality-muted">{{ q('quarantineMembershipHint') }}</p>
+            <div v-if="state?.quarantine_policy && state.quarantine_policy.phase !== 'normal'" class="quality-quarantine-progress" role="status">
+              <strong>{{ q(`quarantinePhase_${state.quarantine_policy.phase}`) }}</strong><span>{{ q('quarantineStreaks', { passed: state.quarantine_policy.success_streak, failed: state.quarantine_policy.failure_streak }) }}</span><span v-if="state.quarantine_policy.next_run_at && state.quarantine_policy.enabled">{{ q('nextRun') }} {{ formatTime(state.quarantine_policy.next_run_at) }}</span><span v-if="!state.quarantine_policy.enabled">{{ q('quarantineDisabled') }}</span><p v-if="state.quarantine_policy.message">{{ state.quarantine_policy.message }}</p><button type="button" class="quality-button ghost small" :disabled="busy" @click="restoreQuarantine">{{ q('restoreGroups') }}</button>
+            </div>
+          </fieldset>
         </form>
 
         <details class="quality-saved-configs">
@@ -99,7 +118,7 @@
             <article v-for="row in accountRows" :key="row.account.id" :class="['quality-account', { open: expandedID === row.account.id }]">
               <div class="quality-account-grid quality-account-row">
                 <input type="checkbox" :aria-label="`${q('selected', { count: 1 })}: ${row.account.name}`" :checked="selected.has(row.account.id)" :data-testid="`quality-select-${row.account.id}`" @change="toggleSelected(row.account.id)" />
-                <div class="quality-credential"><button type="button" class="quality-account-toggle" :disabled="busy" :aria-expanded="expandedID === row.account.id" :aria-controls="`quality-history-${row.account.id}`" :data-testid="`quality-account-${row.account.id}`" @click="toggleAccount(row.account.id)"><Icon name="chevronRight" size="xs" class="quality-chevron" aria-hidden="true" /><span>{{ row.account.name }}</span></button><div class="quality-credential-tags"><span class="quality-tag">{{ row.account.platform }}</span><span class="quality-tag">{{ row.account.type }}</span><span v-if="row.account.id === currentID" class="quality-tag current">{{ q('current') }}</span><span v-if="row.paused" class="quality-tag paused">{{ q('pausedShort') }}</span></div></div>
+                <div class="quality-credential"><button type="button" class="quality-account-toggle" :disabled="busy" :aria-expanded="expandedID === row.account.id" :aria-controls="`quality-history-${row.account.id}`" :data-testid="`quality-account-${row.account.id}`" @click="toggleAccount(row.account.id)"><Icon name="chevronRight" size="xs" class="quality-chevron" aria-hidden="true" /><span>{{ row.account.name }}</span></button><div class="quality-credential-tags"><span class="quality-tag">{{ row.account.platform }}</span><span class="quality-tag">{{ row.account.type }}</span><span v-if="row.account.id === currentID" class="quality-tag current">{{ q('current') }}</span><span v-if="state?.account_id === row.account.id && state?.quarantine_policy?.phase === 'quarantined'" class="quality-tag">{{ q('quarantinePhase_quarantined') }}</span><span v-if="row.paused" class="quality-tag paused">{{ q('pausedShort') }}</span></div></div>
                 <div class="quality-latest"><template v-if="row.latest"><div class="quality-latest-top"><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(row.latest)" :reviewed="row.latest.result.reviewed" /><span v-if="row.latest.spec.test === 'pelican' && row.latest.result.status === 'review'" class="quality-muted">{{ q('review') }}</span></div><AccountQualityMetrics v-if="row.latest.result.results?.length" :results="row.latest.result.results" /><span class="quality-time quality-mono">{{ formatTime(row.latest.created_at) }}</span></template><template v-else-if="row.summary"><AccountQualityVerdict :test="form.test" :status="row.summary.status" /><span class="quality-time quality-mono">{{ formatTime(row.summary.time) }}</span></template><span v-else class="quality-none">{{ q(row.loaded ? 'notTested' : 'viewRecords') }}</span></div>
                 <div class="quality-rate"><template v-if="form.test === 'candy' && row.rate.percent !== null"><b class="quality-mono">{{ row.rate.percent }}%</b><small class="quality-mono">{{ row.rate.correct }}/{{ row.rate.total }}</small></template><span v-else-if="form.test !== 'candy'" class="quality-mono quality-test-model">{{ row.latest?.spec.model ?? row.summary?.model ?? '—' }}</span><span v-else class="quality-none">—</span></div>
                 <div class="quality-marks"><button v-for="run in row.runs.slice(0, 20).reverse()" :key="run.id" type="button" class="quality-mark-hit" :disabled="busy" :aria-label="`${formatTime(run.created_at)} ${run.spec.model} ${q(qualityStatus(form.test, qualityRunStatus(run)).label)}`" @click="openDetails(run)"><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(run)" :reviewed="run.result.reviewed" compact :dim="run.spec.model !== form.model || run.spec.effort !== requestSpec().effort" /></button><span v-if="!row.runs.length" class="quality-none">—</span></div>
@@ -110,8 +129,8 @@
                 <p v-if="row.account.id === currentID && stateLoading" class="quality-empty compact">{{ t('common.loading') }}</p>
                 <div v-else-if="row.runs.length" class="quality-history-grid">
                   <article v-for="run in row.runs" :key="run.id" class="quality-history-card" :data-testid="`quality-history-run-${run.id}`">
-                    <div class="quality-history-card-head"><span><Icon name="calendar" size="xs" aria-hidden="true" /><time class="quality-mono">{{ formatTime(run.created_at) }}</time></span><span class="quality-record-model"><Icon name="sparkles" size="xs" aria-hidden="true" /><span class="quality-mono">{{ run.spec.model }}<span v-if="run.spec.effort !== 'none'"> ({{ run.spec.effort }})</span></span></span><span class="quality-record-source">{{ q(run.plan_revision ? 'scheduled' : 'manual') }}</span></div>
-                    <div class="quality-history-card-body"><div><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(run)" :reviewed="run.result.reviewed" /><span v-if="run.paused_account" class="quality-tag paused">{{ q('pausedShort') }}</span><span v-if="run.result.status === 'review'" class="quality-review-note">{{ q('review') }}</span><AccountQualityMetrics v-if="run.result.results?.length" :results="run.result.results" /><p v-if="run.result.message" class="quality-result-message">{{ run.result.message }}</p></div><button type="button" class="quality-button ghost small" :disabled="busy" @click="openDetails(run)"><Icon name="eye" size="xs" aria-hidden="true" />{{ q('details') }}</button></div>
+                    <div class="quality-history-card-head"><span><Icon name="calendar" size="xs" aria-hidden="true" /><time class="quality-mono">{{ formatTime(run.created_at) }}</time></span><span class="quality-record-model"><Icon name="sparkles" size="xs" aria-hidden="true" /><span class="quality-mono">{{ run.spec.model }}<span v-if="run.spec.effort !== 'none'"> ({{ run.spec.effort }})</span></span></span><span class="quality-record-source">{{ q(run.quarantine_cycle ? 'quarantineRetest' : run.plan_revision ? 'scheduled' : 'manual') }}</span></div>
+                    <div class="quality-history-card-body"><div><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(run)" :reviewed="run.result.reviewed" /><span v-if="run.result.action" class="quality-tag">{{ q(run.result.action) }}</span><span v-if="run.paused_account" class="quality-tag paused">{{ q('pausedShort') }}</span><span v-if="run.result.status === 'review'" class="quality-review-note">{{ q('review') }}</span><AccountQualityMetrics v-if="run.result.results?.length" :results="run.result.results" /><p v-if="run.result.message" class="quality-result-message">{{ run.result.message }}</p></div><button type="button" class="quality-button ghost small" :disabled="busy" @click="openDetails(run)"><Icon name="eye" size="xs" aria-hidden="true" />{{ q('details') }}</button></div>
                   </article>
                 </div>
                 <p v-else class="quality-empty compact">{{ q('noHistory') }}</p>
@@ -141,8 +160,9 @@ import AccountQualityMetrics from '@/components/admin/account/AccountQualityMetr
 import { qualityPassRate, qualityRunStatus, qualityStatus } from '@/utils/accountQualityStatus'
 import '@/styles/account-quality.css'
 import { accountsAPI } from '@/api/admin/accounts'
-import { accountQualityAPI, type QualityMetadata, type QualityPlan, type QualityRequest, type QualityRun, type QualityState, type QualityTest } from '@/api/admin/accountQuality'
-import type { AccountListItem, ClaudeModel } from '@/types'
+import { groupsAPI } from '@/api/admin/groups'
+import { accountQualityAPI, type QualityPolicyInput, type QualityMetadata, type QualityPlan, type QualityRequest, type QualityRun, type QualityState, type QualityTest } from '@/api/admin/accountQuality'
+import type { AccountListItem, ClaudeModel, AdminGroup } from '@/types'
 import { useAppStore } from '@/stores/app'
 
 const { t } = useI18n()
@@ -181,6 +201,18 @@ const editingPlan = ref<number | null>(null)
 const savedSignature = ref('')
 type EditorDraft = { spec: QualityRequest; interval: number; enabled: boolean; planID: number | null; savedSignature: string }
 const drafts = new Map<string, EditorDraft>()
+const defaultPolicy = (): QualityPolicyInput => ({ enabled: false, normal_group_id: null, quarantine_group_id: null, revision: 0 })
+const policyForm = reactive<QualityPolicyInput>(defaultPolicy())
+const savedPolicySignature = ref(JSON.stringify(defaultPolicy()))
+const policyDrafts = new Map<number, { form: QualityPolicyInput; signature: string }>()
+const groups = ref<AdminGroup[]>([])
+const groupsError = ref('')
+const policyGroups = computed(() => groups.value.filter(group => group.status === 'active' && group.platform === state.value?.platform))
+const normalGroupOptions = computed(() => policyGroups.value.filter(group => state.value?.group_ids?.includes(group.id) || group.id === state.value?.quarantine_policy?.normal_group_id))
+const quarantineGroupOptions = computed(() => policyGroups.value.filter(group => group.id !== policyForm.normal_group_id && (!state.value?.group_ids?.includes(group.id) || group.id === state.value?.quarantine_policy?.quarantine_group_id)))
+const policyGroupsLocked = computed(() => !!state.value?.quarantine_policy && state.value.quarantine_policy.phase !== 'normal')
+const policyDirty = computed(() => JSON.stringify(policyForm) !== savedPolicySignature.value)
+const usesQuarantine = computed(() => !!state.value?.quarantine_policy?.enabled && form.stop_on_failure && ['candy', 'fingerprint'].includes(form.test))
 const batchReport = ref<string[]>([])
 let disposed = false
 let stateVersion = 0
@@ -216,7 +248,16 @@ const draftKey = (id: number, test: QualityTest) => `${id}:${test}`
 function rememberEditor() {
   if (!currentID.value || state.value?.account_id !== currentID.value) return
   drafts.set(draftKey(currentID.value, form.test), { spec: { ...form }, interval: interval.value, enabled: planEnabled.value, planID: editingPlan.value, savedSignature: savedSignature.value })
+  policyDrafts.set(currentID.value, { form: { ...policyForm }, signature: savedPolicySignature.value })
 }
+function loadPolicy() {
+  const draft = currentID.value ? policyDrafts.get(currentID.value) : undefined
+  if (draft) { Object.assign(policyForm, draft.form); savedPolicySignature.value = draft.signature; return }
+  const policy = state.value?.quarantine_policy
+  Object.assign(policyForm, policy ? { enabled: policy.enabled, normal_group_id: policy.normal_group_id, quarantine_group_id: policy.quarantine_group_id, revision: policy.revision } : defaultPolicy())
+  savedPolicySignature.value = JSON.stringify(policyForm)
+}
+function reloadPolicy() { if (currentID.value) policyDrafts.delete(currentID.value); loadPolicy() }
 function applyPlan(plan: QualityPlan) {
   Object.assign(form, defaultSpec(plan.spec.test), plan.spec, { retest_paused: false })
   editingPlan.value = plan.id; interval.value = plan.interval_minutes; planEnabled.value = plan.enabled
@@ -278,6 +319,7 @@ async function selectAccount(id: number) {
   currentID.value = id; expandedID.value = id; state.value = null; models.value = []; editingPlan.value = null; detail.value = null; detailVersion++; loadError.value = ''
   editorReady = false
   Object.assign(form, defaultSpec(form.test)); interval.value = 360; planEnabled.value = false; savedSignature.value = ''
+  Object.assign(policyForm, defaultPolicy()); savedPolicySignature.value = JSON.stringify(policyForm)
   void router.replace({ query: { ...route.query, account: String(id) } })
   const modelPromise = accountsAPI.getAvailableModels(id).then(value => { if (!disposed && currentID.value === id) { models.value = value; if (!form.model && value[0]) form.model = value[0].id } }).catch(() => { /* Custom model IDs remain usable when discovery is unsupported. */ })
   await Promise.all([refreshState(false), modelPromise])
@@ -287,7 +329,7 @@ async function refreshState(quiet = true) {
   if (!id || disposed) return
   const version = ++stateVersion
   if (!quiet) stateLoading.value = true
-  try { const value = await accountQualityAPI.state(id); if (!disposed && version === stateVersion && currentID.value === id) { state.value = value; cacheSnapshot(value); loadError.value = ''; if (!editorReady) { loadEditor(); editorReady = true } } }
+  try { const value = await accountQualityAPI.state(id); if (!disposed && version === stateVersion && currentID.value === id) { state.value = value; cacheSnapshot(value); loadError.value = ''; if (!editorReady) { loadEditor(); loadPolicy(); editorReady = true } else if (!policyDirty.value && value.quarantine_policy && value.quarantine_policy.revision !== policyForm.revision) { reloadPolicy() } } }
   catch (error) { if (!disposed && version === stateVersion && currentID.value === id) loadError.value = `${q('loadError')}: ${errorMessage(error)}` }
   finally { if (version === stateVersion) stateLoading.value = false }
 }
@@ -315,7 +357,7 @@ async function runTests(batch: boolean) {
 async function runAccount(id: number) { if (busy.value) return; await selectAccount(id); await runTests(false) }
 async function cancelAccount(id: number) { await act(() => accountQualityAPI.cancel(id)) }
 async function cancelSelected() { const ids = [...selected.value]; await act(() => forAccounts(ids, id => accountQualityAPI.cancel(id), q('cancelled'))) }
-async function resume() { const id = currentID.value; if (id && window.confirm(q('resumeConfirm', { id }))) await act(async () => { await accountQualityAPI.resume(id); app.showSuccess(q('resumed')) }) }
+async function resume() { const id = currentID.value; if (id && window.confirm(q('resumeConfirm', { id }))) await act(async () => { await accountQualityAPI.resume(id); policyDrafts.delete(id); editorReady = false; app.showSuccess(q('resumed')) }) }
 async function clearHistory() { const id = currentID.value; const test = form.test; if (id && window.confirm(q('clearConfirm'))) await act(() => accountQualityAPI.clear(id, test)) }
 function editPlan(plan: QualityPlan) { rememberEditor(); applyPlan(plan) }
 function newConfiguration() { editingPlan.value = null; planEnabled.value = false; savedSignature.value = '' }
@@ -346,6 +388,30 @@ async function saveConfiguration(batch: boolean) {
   await act(async () => {
     if (batch) await forAccounts(ids, save, q('configurationSaved'))
     else if (accountID) { await save(accountID); app.showSuccess(q('configurationSaved')) }
+  })
+}
+async function savePolicy() {
+  const id = currentID.value
+  if (!id || busy.value || !state.value) return
+  if (policyForm.enabled && (!policyForm.normal_group_id || !policyForm.quarantine_group_id || policyForm.normal_group_id === policyForm.quarantine_group_id)) { app.showError(q('twoDifferentGroups')); return }
+  const payload = { ...policyForm }
+  await act(async () => {
+    const saved = await accountQualityAPI.savePolicy(id, payload)
+    if (currentID.value === id) {
+      Object.assign(policyForm, { enabled: saved.enabled, normal_group_id: saved.normal_group_id, quarantine_group_id: saved.quarantine_group_id, revision: saved.revision })
+      savedPolicySignature.value = JSON.stringify(policyForm)
+      policyDrafts.set(id, { form: { ...policyForm }, signature: savedPolicySignature.value })
+    }
+    app.showSuccess(q('accountPolicySaved'))
+  })
+}
+async function restoreQuarantine() {
+  const id = currentID.value; const policy = state.value?.quarantine_policy
+  if (!id || !policy || !window.confirm(q('restoreGroupsConfirm'))) return
+  await act(async () => {
+    await accountQualityAPI.restoreQuarantine(id, policy.revision)
+    policyDrafts.delete(id); editorReady = false
+    app.showSuccess(q('groupsRestored'))
   })
 }
 async function deletePlan(planID: number) {
@@ -382,7 +448,7 @@ async function poll() {
 onMounted(async () => {
   const id = Number(route.query.account)
   const initial = Number.isSafeInteger(id) && id > 0 ? selectAccount(id) : Promise.resolve()
-  await Promise.all([initial, loadAccounts(), accountQualityAPI.metadata().then(value => { if (!disposed) metadata.value = value }).catch(() => {})])
+  await Promise.all([initial, loadAccounts(), accountQualityAPI.metadata().then(value => { if (!disposed) metadata.value = value }).catch(() => {}), groupsAPI.getAll().then(value => { if (!disposed) groups.value = value }).catch(error => { if (!disposed) groupsError.value = `${q('groupsLoadError')}: ${errorMessage(error)}` })])
   if (!disposed) timer = setTimeout(poll, 3000)
 })
 onUnmounted(() => { disposed = true; stateVersion++; listVersion++; detailVersion++; clearTimeout(timer) })

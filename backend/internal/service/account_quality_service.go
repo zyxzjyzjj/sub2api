@@ -132,9 +132,14 @@ func (s *AccountQualityService) run(job AccountQualityRun) {
 		outcome.Message = "Account is unavailable"
 		return
 	}
-	if !account.IsActive() || (!account.IsSchedulable() && (!job.Spec.RetestPaused || !account.IsQualityPaused())) {
-		outcome.Status = "skipped"
-		outcome.Message = "Account is disabled, paused, cooling down or out of quota"
+	policy, err := s.repo.Policy(ctx, job.AccountID)
+	if err != nil {
+		outcome.Message = "Account quarantine settings are unavailable"
+		return
+	}
+	if policy.Revision != job.PolicyRevision {
+		outcome.Status = "cancelled"
+		outcome.Message = "Account quarantine settings changed"
 		return
 	}
 	identity, err = ResolveQualityAccountIdentity(ctx, s.accounts, account, job.Spec.Model)
@@ -142,10 +147,24 @@ func (s *AccountQualityService) run(job AccountQualityRun) {
 		outcome.Message = "Account credentials are unavailable"
 		return
 	}
+	if !account.IsActive() || (!account.IsSchedulableForModelWithContext(ctx, job.Spec.Model) && (!job.Spec.RetestPaused || !account.IsQualityPaused())) {
+		outcome.Status = "skipped"
+		outcome.Message = "Account is disabled, paused, cooling down or out of quota"
+		return
+	}
+	if job.QuarantineCycle > 0 && (!policy.Enabled || policy.Phase != "quarantined" || policy.Cycle != job.QuarantineCycle || policy.IdentityHash != identity) {
+		outcome.Status = "skipped"
+		outcome.Message = "Quarantine identity or settings changed"
+		return
+	}
 	consecutive := 0
 	limit := job.Spec.Runs
 	if job.Spec.StopOnFailure {
 		limit += job.Spec.FailureThreshold - 1
+	}
+	quarantineTest := policy.Enabled && job.Spec.StopOnFailure && QualityQuarantineTest(job.Spec.Test)
+	if quarantineTest {
+		limit = 1
 	}
 	for index := 0; index < limit; index++ {
 		if index >= job.Spec.Runs && consecutive == 0 {
@@ -206,7 +225,11 @@ func (s *AccountQualityService) run(job AccountQualityRun) {
 		} else {
 			consecutive++
 		}
-		if consecutive >= job.Spec.FailureThreshold {
+		threshold := job.Spec.FailureThreshold
+		if quarantineTest {
+			threshold = 1
+		}
+		if consecutive >= threshold {
 			outcome.ConfirmedFailure = true
 			if job.Spec.StopOnFailure {
 				break
@@ -285,6 +308,10 @@ func (s *AccountQualityService) Snapshot(ctx context.Context, accountID int64, t
 		return nil, err
 	}
 	bound := false
+	policy, err := s.repo.Policy(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
 	credentialAccount := account
 	if account.IsCredentialShadow() {
 		if resolved, e := resolveCredentialAccount(ctx, s.accounts, account); e == nil {
@@ -294,7 +321,30 @@ func (s *AccountQualityService) Snapshot(ctx context.Context, accountID int64, t
 	if siwc, ok := credentialAccount.Credentials["siwc"].(map[string]any); ok {
 		bound = qualityString(siwc["access_token"]) != "" && qualityString(siwc["refresh_token"]) != "" && qualityString(siwc["client_id"]) != ""
 	}
-	return map[string]any{"account_id": accountID, "name": account.Name, "platform": account.Platform, "type": account.Type, "schedulable": account.IsSchedulable(), "quality_pause": account.Extra[AccountQualityPauseKey], "plans": plans, "runs": runs, "siwc_bound": bound, "supports_siwc": credentialAccount.IsOpenAI() && credentialAccount.IsOAuth() && !credentialAccount.IsOpenAIAgentIdentity()}, nil
+	return map[string]any{"account_id": accountID, "name": account.Name, "platform": account.Platform, "type": account.Type, "schedulable": account.IsSchedulable(), "group_ids": account.GroupIDs, "quarantine_policy": policy, "quality_pause": account.Extra[AccountQualityPauseKey], "plans": plans, "runs": runs, "siwc_bound": bound, "supports_siwc": credentialAccount.IsOpenAI() && credentialAccount.IsOAuth() && !credentialAccount.IsOpenAIAgentIdentity()}, nil
+}
+
+func (s *AccountQualityService) SavePolicy(ctx context.Context, p AccountQualityPolicy) (*AccountQualityPolicy, error) {
+	value, err := s.repo.SavePolicy(ctx, p)
+	if err == nil {
+		s.notify()
+	}
+	return value, err
+}
+
+func (s *AccountQualityService) Policy(ctx context.Context, id int64) (*AccountQualityPolicy, error) {
+	return s.repo.Policy(ctx, id)
+}
+
+func (s *AccountQualityService) RestoreQuarantine(ctx context.Context, id, revision int64) error {
+	err := s.repo.RestoreQuarantine(ctx, id, revision)
+	if err == nil {
+		s.notify()
+		if s.gateway != nil {
+			s.gateway.InvalidateAgentIdentityWSConnections(id)
+		}
+	}
+	return err
 }
 
 func (s *AccountQualityService) Detail(ctx context.Context, accountID, id int64) (*AccountQualityRun, error) {

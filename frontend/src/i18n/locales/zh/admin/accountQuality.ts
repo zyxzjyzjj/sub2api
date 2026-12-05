@@ -1,5 +1,16 @@
 export default {
   accountQuality: {
+    reloadPolicy: '载入最新策略',
+    quarantineTitle: '分组隔离与恢复', quarantineEnable: '启用此账号的分组隔离', saveAccountPolicy: '保存账号策略', accountPolicySaved: '账号隔离策略已保存',
+    normalGroup: '正常分组（当前绑定的分组）', quarantineGroup: '未通过后转入的隔离分组', selectGroup: '选择分组', groupUnavailable: '分组不可用',
+    quarantineScope: '每个账号独立设置，适用于开启账号处理的糖果题和指纹检测。未启用时沿用原来的失败停用规则。',
+    firstFailure: '首次未通过', quarantineAndRetest: '转入隔离分组 · 每 10 分钟复测', fivePassRecover: '连续 5 次通过 → 恢复正常分组', fiveFailStop: '连续 5 次未通过 → 停止调用',
+    quarantineMembershipHint: '隔离时仅保留隔离分组；恢复时还原原有全部分组和优先级（包含所选正常分组）。首次失败不计入后续 5 次；错误、429 和无法确定不算失败，并中断连续计数。关闭策略只停止自动复测，不会自动移回分组。',
+    quarantinePhase_quarantined: '隔离复测中', quarantinePhase_stopped: '连续失败已停止', quarantinePhase_blocked: '自动处理已暂停', quarantinePhase_normal: '正常',
+    quarantineStreaks: '连续通过 {passed}/5 · 连续未通过 {failed}/5', quarantineDisabled: '自动复测已关闭', restoreGroups: '手动恢复原分组',
+    restoreGroupsConfirm: '恢复该账号的原有分组并结束隔离？尚未完成的质量测试会取消。如果由本隔离流程停止调用，也会解除该暂停；其他错误和冷却不清除。', groupsRestored: '原有分组已恢复',
+    twoDifferentGroups: '请选择两个不同的正常分组和隔离分组。', groupsLoadError: '读取可用分组失败', actOnFailure: '未通过后执行账号隔离策略',
+    quarantineRetest: '隔离复测', quarantined: '已转入隔离分组', quarantine_retest: '隔离复测', recovered: '已恢复正常分组', quarantine_stopped: '复测连续失败已停用', quarantine_blocked: '自动处理已暂停',
     pageTitle: 'Codex 降智测试', pageSubtitle: '糖果题 · 指纹检测 · 画鹈鹕 · SIWC',
     settingsTitle: '检测设置与定时巡检', modelPlaceholder: '选择或输入模型',
     candyIntro: '让模型解一道糖果题，答出', candyIntroEnd: '即为正确。',
