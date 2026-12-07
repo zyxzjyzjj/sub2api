@@ -29,6 +29,42 @@ func (r *qualityAccountsStub) GetByID(context.Context, int64) (*Account, error) 
 }
 func (r *qualityAccountsStub) UpdateExtra(context.Context, int64, map[string]any) error { return nil }
 
+type qualityRecoveryAccountsStub struct {
+	qualityAccountsStub
+	resumeCalls int
+}
+
+func (r *qualityRecoveryAccountsStub) ResumeQualityAccount(context.Context, int64) error {
+	r.resumeCalls++
+	delete(r.account.Extra, AccountQualityPauseKey)
+	r.account.Schedulable = true
+	return nil
+}
+
+func TestQualityAdminSchedulingRecoveryPreservesPricingGate(t *testing.T) {
+	for _, platform := range []string{PlatformOpenAI, PlatformOllamaCloud} {
+		t.Run(platform, func(t *testing.T) {
+			repo := &qualityRecoveryAccountsStub{qualityAccountsStub: qualityAccountsStub{account: &Account{
+				ID: 7, Platform: platform, Type: AccountTypeAPIKey, Status: StatusActive,
+				Credentials: map[string]any{"api_key": "fixture-only"},
+				Extra:       map[string]any{AccountQualityPauseKey: map[string]any{"paused": true}},
+			}}}
+			svc := &adminServiceImpl{accountRepo: repo, billingService: NewBillingService(&config.Config{}, nil)}
+			account, err := svc.SetAccountSchedulable(context.Background(), 7, true)
+			if platform == PlatformOllamaCloud {
+				requireModelPricingMissing(t, err)
+				require.Zero(t, repo.resumeCalls, "quality recovery must not bypass upstream pricing admission")
+				require.True(t, repo.account.IsQualityPaused())
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, 1, repo.resumeCalls)
+			require.False(t, account.IsQualityPaused())
+			require.True(t, account.IsSchedulable())
+		})
+	}
+}
+
 type qualityRepoStub struct {
 	AccountQualityRepository
 	outcome   AccountQualityOutcome

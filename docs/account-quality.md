@@ -122,8 +122,10 @@ cd backend
 go test -tags unit ./internal/service ./internal/server/routes ./internal/pkg/accountquality/... -run 'Test(Quality|Candy|Diagnostics|Drawing|Fingerprint|CancellationAndLimits)'
 go test -tags integration ./internal/repository -run TestAccountQuality
 cd ../frontend
-pnpm exec vitest run src/utils/__tests__/accountQualityPreview.spec.ts src/views/admin/__tests__/AccountQualityView.spec.ts
+pnpm exec vitest run src/utils/__tests__/accountQualityPreview.spec.ts src/utils/__tests__/accountQualityStatus.spec.ts src/views/admin/__tests__/AccountQualityView.spec.ts src/views/admin/__tests__/AccountQualityConfiguration.spec.ts src/views/admin/__tests__/AccountQualityQuarantine.spec.ts
 pnpm build
 ```
 
 原始题目、上下文与检测代码的 MIT 授权保存在 `backend/internal/pkg/accountquality/LICENSE.upstream`，指纹参考数据的独立 MIT 授权保存在 `fingerprint/data/LICENSE`。
+
+同步官方版本时必须保留质量检测服务的依赖注入、受限管理密钥权限、调度快照中的 `quality_pause` 及账号显式恢复路径。v0.2.28 的 Ollama Cloud 定价准入校验先于质量暂停恢复执行，避免恢复操作绕过官方准入规则。官方业务转发的自动提示词缓存不改变质量检测的独立会话、禁用缓存请求与缓存证据检查；缓存命中或无法确认读取量的结果继续只记诊断，不触发隔离、恢复或停用。

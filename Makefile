@@ -2,7 +2,10 @@
 
 FRONTEND_CRITICAL_VITEST := \
 	src/views/admin/__tests__/AccountQualityView.spec.ts \
+	src/views/admin/__tests__/AccountQualityConfiguration.spec.ts \
+	src/views/admin/__tests__/AccountQualityQuarantine.spec.ts \
 	src/utils/__tests__/accountQualityPreview.spec.ts \
+	src/utils/__tests__/accountQualityStatus.spec.ts \
 	src/i18n/__tests__/localeKeyCompleteness.spec.ts \
 	src/api/__tests__/client.spec.ts \
 	src/api/__tests__/tokenRefresh.spec.ts \
