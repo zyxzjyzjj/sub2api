@@ -138,7 +138,7 @@ func TestQualityRoutesEnforceReadWriteAndAccountScope(t *testing.T) {
 	for _, tc := range []struct {
 		method, path string
 		status       int
-	}{{"GET", "/accounts/1/quality", 200}, {"GET", "/accounts/2/quality", 404}, {"GET", "/accounts/3/quality", 404}, {"GET", "/accounts/1/quality/runs/999", 404}, {"GET", "/accounts/quality/metadata", 403}, {"POST", "/accounts/1/quality/run", 403}, {"POST", "/accounts/1/quality/resume", 403}, {"PUT", "/accounts/1/quality/plans/9", 403}} {
+	}{{"GET", "/accounts/1/quality", 200}, {"GET", "/accounts/2/quality", 404}, {"GET", "/accounts/3/quality", 404}, {"GET", "/accounts/1/quality/runs/999", 404}, {"GET", "/accounts/quality/overview", 403}, {"GET", "/accounts/quality/metadata", 403}, {"POST", "/accounts/1/quality/run", 403}, {"POST", "/accounts/1/quality/resume", 403}, {"PUT", "/accounts/1/quality/plans/9", 403}} {
 		req := httptest.NewRequest(tc.method, "/api/v1/admin"+tc.path, strings.NewReader(`{}`))
 		req.Header.Set("x-api-key", key)
 		req.Header.Set("Content-Type", "application/json")

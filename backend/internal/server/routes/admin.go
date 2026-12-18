@@ -398,6 +398,7 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.POST("/:id/opencode-go-usage/refresh", h.Admin.Account.RefreshOpenCodeGoUsage)
 		accounts.DELETE("/:id", h.Admin.Account.Delete)
 		accounts.POST("/:id/test", h.Admin.Account.Test)
+		accounts.GET("/quality/overview", h.Admin.Account.QualityOverview)
 		accounts.GET("/quality/metadata", h.Admin.Account.QualityMetadata)
 		accounts.GET("/:id/quality", h.Admin.Account.QualityState)
 		accounts.POST("/:id/quality/run", h.Admin.Account.QualityRun)

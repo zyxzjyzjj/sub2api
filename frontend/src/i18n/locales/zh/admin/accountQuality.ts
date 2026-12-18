@@ -1,5 +1,6 @@
 export default {
   accountQuality: {
+    overview: '检测总览', overviewHint: '点击结果查看该项历史，点击账号名查看最近检测。', configure: '测试与设置', batchEdit: '批量测试与设置', collapse: '收起', all: '全部账号', attention: '需关注', pendingReview: '待复核', untested: '未测试', noMatch: '没有符合条件的账号', resetFilter: '清除筛选', selectFiltered: '选择筛选出的账号', latestOnly: '各项最近一次结果', refreshList: '刷新', searchAccounts: '搜索账号名称或 ID', historyHint: '点击单次记录查看详情',
     reloadPolicy: '载入最新策略',
     quarantineTitle: '分组隔离与恢复', quarantineEnable: '启用此账号的分组隔离', saveAccountPolicy: '保存账号策略', accountPolicySaved: '账号隔离策略已保存',
     normalGroup: '正常分组（当前绑定的分组）', quarantineGroup: '未通过后转入的隔离分组', selectGroup: '选择分组', groupUnavailable: '分组不可用',

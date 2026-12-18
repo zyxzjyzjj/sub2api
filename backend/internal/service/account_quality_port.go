@@ -87,6 +87,7 @@ type AccountQualityRun struct {
 // The repository commits evidence, account pausing and scheduler outbox events
 // in the same transaction. Locks and leases coordinate all server replicas.
 type AccountQualityRepository interface {
+	Overview(context.Context, int64, int) ([]QualityOverviewRow, error)
 	Policy(context.Context, int64) (*AccountQualityPolicy, error)
 	SavePolicy(context.Context, AccountQualityPolicy) (*AccountQualityPolicy, error)
 	RestoreQuarantine(context.Context, int64, int64) error
@@ -173,4 +174,35 @@ func (a *Account) IsQualityPaused() bool {
 	value, _ := a.Extra[AccountQualityPauseKey].(map[string]any)
 	paused, _ := value["paused"].(bool)
 	return paused
+}
+
+// QualityOverviewRow exposes only the latest verdict per test. Answers, drawings,
+// credentials and policy configuration belong to the single-account endpoints.
+type QualityOverviewRow struct {
+	ID        int64                    `json:"id"`
+	Name      string                   `json:"name"`
+	Platform  string                   `json:"platform"`
+	Type      string                   `json:"type"`
+	Paused    bool                     `json:"paused"`
+	Phase     string                   `json:"phase"`
+	Scheduled bool                     `json:"scheduled"`
+	Latest    map[string]QualityLatest `json:"latest"`
+}
+type QualityLatest struct {
+	ID        int64     `json:"id"`
+	Model     string    `json:"model"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (s *AccountQualityService) Overview(ctx context.Context, after int64) ([]QualityOverviewRow, int64, error) {
+	const size = 250
+	rows, err := s.repo.Overview(ctx, after, size+1)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(rows) > size {
+		return rows[:size], rows[size-1].ID, nil
+	}
+	return rows, 0, nil
 }

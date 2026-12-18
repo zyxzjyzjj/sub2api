@@ -6,11 +6,11 @@ import AccountQualityView from '../AccountQualityView.vue'
 enableAutoUnmount(afterEach)
 afterEach(() => vi.useRealTimers())
 const mocks = vi.hoisted(() => ({ list: vi.fn(), state: vi.fn(), savePolicy: vi.fn(), restoreQuarantine: vi.fn(), savePlan: vi.fn(), groups: vi.fn(), error: vi.fn(), success: vi.fn() }))
-vi.mock('@/api/admin/accounts', () => ({ accountsAPI: { list: mocks.list, getAvailableModels: vi.fn().mockResolvedValue([{ id: 'model', display_name: 'Model' }]) } }))
+vi.mock('@/api/admin/accounts', () => ({ accountsAPI: { getAvailableModels: vi.fn().mockResolvedValue([{ id: 'model', display_name: 'Model' }]) } }))
 vi.mock('@/api/admin/groups', () => ({ groupsAPI: { getAll: mocks.groups } }))
-vi.mock('@/api/admin/accountQuality', () => ({ accountQualityAPI: { state: mocks.state, savePolicy: mocks.savePolicy, restoreQuarantine: mocks.restoreQuarantine, savePlan: mocks.savePlan, metadata: vi.fn().mockResolvedValue(null) } }))
+vi.mock('@/api/admin/accountQuality', () => ({ accountQualityAPI: { overview: mocks.list, state: mocks.state, savePolicy: mocks.savePolicy, restoreQuarantine: mocks.restoreQuarantine, savePlan: mocks.savePlan, metadata: vi.fn().mockResolvedValue(null) } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: mocks.error, showSuccess: mocks.success }) }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: vi.fn() }) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: { account: "1" } }), useRouter: () => ({ replace: vi.fn() }) }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot/></div>' } }))
 vi.mock('@/components/admin/account/AccountQualityDetails.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('vue-i18n', async importOriginal => ({ ...(await importOriginal<typeof import('vue-i18n')>()), useI18n: () => ({ t: (key: string, args?: Record<string, unknown>) => key.split('.').at(-1) + (args && Object.keys(args).length ? JSON.stringify(args) : '') }) }))
@@ -32,7 +32,7 @@ const save = async (wrapper: ReturnType<typeof mountView>) => { await wrapper.ge
 beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset()
   policies = new Map()
-  mocks.list.mockResolvedValue({ items: [{ id: 1, name: 'account-1' }, { id: 2, name: 'account-2' }], total: 2 })
+  mocks.list.mockResolvedValue({ items: [{ id: 1, name: 'account-1', latest: {}, phase: 'normal' }, { id: 2, name: 'account-2', latest: {}, phase: 'normal' }], total: 2 })
   mocks.groups.mockResolvedValue([11, 12, 13, 21, 22, 23].map(id => ({ id, name: `group-${id}`, platform: 'openai', status: 'active' })).concat([{ id: 99, name: 'other-platform', platform: 'anthropic', status: 'active' }]))
   mocks.state.mockImplementation((id: number) => Promise.resolve(state(id)))
   mocks.savePolicy.mockImplementation((id: number, input: QualityPolicyInput) => {

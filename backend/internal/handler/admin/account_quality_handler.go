@@ -357,3 +357,28 @@ func (h *AccountHandler) QualityReview(c *gin.Context) {
 	}
 	response.Success(c, gin.H{"reviewed": true})
 }
+
+// QualityOverview is for full administrators. Scoped keys must use the
+// per-account endpoints, which check group, account type and platform.
+func (h *AccountHandler) QualityOverview(c *gin.Context) {
+	if adminaccess.RestrictedFromContext(c.Request.Context()) != nil {
+		response.Error(c, http.StatusForbidden, "Full administrator access required")
+		return
+	}
+	after, err := strconv.ParseInt(c.DefaultQuery("after", "0"), 10, 64)
+	if err != nil || after < 0 {
+		response.BadRequest(c, "Invalid account cursor")
+		return
+	}
+	if h.qualityService == nil {
+		response.InternalError(c, "Account quality evaluation is unavailable")
+		return
+	}
+	rows, next, err := h.qualityService.Overview(c.Request.Context(), after)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, gin.H{"items": rows, "next": next})
+}

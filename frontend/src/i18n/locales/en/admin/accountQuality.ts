@@ -1,5 +1,6 @@
 export default {
   accountQuality: {
+    overview: 'Test overview', overviewHint: 'Select a result for its history or an account for its latest test.', configure: 'Test & settings', batchEdit: 'Batch tests & settings', collapse: 'Collapse', all: 'All accounts', attention: 'Needs attention', pendingReview: 'To review', untested: 'Untested', noMatch: 'No matching accounts', resetFilter: 'Clear filters', selectFiltered: 'Select matching accounts', latestOnly: 'Latest result per test', refreshList: 'Refresh', searchAccounts: 'Search by name or ID', historyHint: 'Select a run to view details',
     reloadPolicy: 'Load latest policy',
     quarantineTitle: 'Group quarantine and recovery', quarantineEnable: 'Enable quarantine for this account', saveAccountPolicy: 'Save account policy', accountPolicySaved: 'Account quarantine policy saved',
     normalGroup: 'Normal group (currently assigned)', quarantineGroup: 'Quarantine group after a failed test', selectGroup: 'Select a group', groupUnavailable: 'Group unavailable',

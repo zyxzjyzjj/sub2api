@@ -387,3 +387,25 @@ func TestQualityDiagnosticRedactsNestedCredentials(t *testing.T) {
 		require.NotContains(t, message, secret)
 	}
 }
+
+type overviewRepoStub struct{ AccountQualityRepository }
+
+func (overviewRepoStub) Overview(_ context.Context, after int64, limit int) ([]QualityOverviewRow, error) {
+	rows := []QualityOverviewRow{}
+	for i := after + 1; i <= 251 && len(rows) < limit; i++ {
+		rows = append(rows, QualityOverviewRow{ID: i})
+	}
+	return rows, nil
+}
+func TestQualityOverviewCursor(t *testing.T) {
+	s := NewAccountQualityService(overviewRepoStub{}, nil, nil, nil)
+	defer s.Stop()
+	rows, next, err := s.Overview(context.Background(), 0)
+	require.NoError(t, err)
+	require.Len(t, rows, 250)
+	require.Equal(t, int64(250), next)
+	rows, next, err = s.Overview(context.Background(), next)
+	require.NoError(t, err)
+	require.Equal(t, []QualityOverviewRow{{ID: 251}}, rows)
+	require.Zero(t, next)
+}

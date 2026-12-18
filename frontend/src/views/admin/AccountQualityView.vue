@@ -2,20 +2,27 @@
   <AppLayout>
     <div class="quality-theme quality-workspace" data-testid="quality-workspace">
       <header class="quality-page-title">
+        <div>
         <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7v10.9M14 6.1V17M16 7V3a1 1 0 0 1 1.7-.7 2.5 2.5 0 0 0 2.2.7 1 1 0 0 1 1.1 1.1 2.5 2.5 0 0 0 .7 2.2A1 1 0 0 1 21 8h-4M16.5 7.5a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l2-2a5 5 0 0 0 0-7M8 17v4a1 1 0 0 1-1.7.7 2.5 2.5 0 0 0-2.2-.7A1 1 0 0 1 3 20a2.5 2.5 0 0 0-.7-2.2A1 1 0 0 1 3 16h4" /></svg>{{ q('pageTitle') }}</h2>
-        <span>{{ q('pageSubtitle') }}</span>
+          <p>{{ q('overviewHint') }}</p>
+        </div>
+        <div class="quality-actions">
+          <button type="button" class="quality-button ghost" :disabled="busy || listLoading || stateLoading" :title="q('refresh')" @click="refreshPage">
+            <Icon name="refresh" size="sm" :class="{ 'quality-spin': listLoading }" aria-hidden="true" />{{ q('refreshList') }}
+          </button>
+          <button type="button" class="quality-button primary" :disabled="busy || !accounts.length" :aria-expanded="editorOpen" aria-controls="quality-editor" data-testid="quality-editor-toggle" @click="editorOpen ? closeEditor() : openEditor()">
+            <Icon :name="editorOpen ? 'x' : 'cog'" size="sm" aria-hidden="true" />{{ q(editorOpen ? 'collapse' : 'configure') }}
+          </button>
+        </div>
       </header>
-
-      <div class="quality-navigation quality-card">
+      <p v-if="listError" role="alert" class="quality-notice bad">{{ listError }}</p>
+      <p v-if="loadError && !editorOpen" role="alert" class="quality-notice bad">{{ loadError }}</p>
+      <div v-show="editorOpen" id="quality-editor" ref="editor">
+        <div class="quality-navigation quality-card">
         <div class="quality-tabs" role="tablist" :aria-label="q('title')">
           <button v-for="test in tests" :id="`quality-tab-${test}`" :key="test" type="button" role="tab" :disabled="busy" :aria-selected="form.test === test" :aria-controls="`quality-panel-${test}`" :tabindex="form.test === test ? 0 : -1" @click="selectTest(test)" @keydown="navigateTests($event, test)">{{ q(test) }}</button>
         </div>
-        <div class="quality-page-actions">
-          <button type="button" :disabled="busy || !state || !filteredRuns.length" :title="q('clear')" :aria-label="q('clear')" @click="clearHistory"><Icon name="trash" size="sm" aria-hidden="true" /></button>
-          <button type="button" :disabled="busy || listLoading || stateLoading" :title="q('refresh')" :aria-label="q('refresh')" @click="refreshPage"><Icon name="refresh" size="sm" :class="{ 'quality-spin': listLoading || stateLoading }" aria-hidden="true" /></button>
         </div>
-      </div>
-
       <section :id="`quality-panel-${form.test}`" role="tabpanel" :aria-labelledby="`quality-tab-${form.test}`">
         <div class="quality-intro">
           <p v-if="form.test === 'candy'">{{ q('candyIntro') }} <b class="quality-mono">21</b> {{ q('candyIntroEnd') }}</p>
@@ -29,14 +36,19 @@
           <button type="button" class="quality-button ghost" :disabled="busy" @click="resume">{{ q('resume') }}</button>
         </div>
 
+        <div class="quality-run-toolbar">
+          <div class="quality-legend" :aria-label="q('resultLegend')"><span v-for="status in legendStatuses" :key="status"><AccountQualityVerdict :test="form.test" :status="status" compact /><span>{{ q(qualityStatus(form.test, status).label) }}</span></span></div>
+          <div class="quality-actions"><button type="button" class="quality-button primary" :disabled="busy || !state || active || stateLoading" data-testid="quality-run" @click="runTests(false)"><Icon name="play" size="xs" aria-hidden="true" />{{ q('run') }}</button><button type="button" class="quality-button" :disabled="busy || !state || stateLoading || !selected.size" data-testid="quality-run-batch" @click="runTests(true)"><Icon name="play" size="xs" aria-hidden="true" />{{ q('runBatch', { count: selected.size }) }}</button></div>
+        </div>
+        <p class="quality-rate-scope">{{ form.test === 'candy' ? q('rateScope', { model: form.model || '—', effort: form.effort }) : q('quotaShort') }}</p>
         <form ref="settingsForm" class="quality-card quality-config" data-testid="quality-settings-form" @submit.prevent="saveConfiguration(false)">
           <div class="quality-section-head">
             <div class="quality-heading"><Icon name="cog" size="sm" aria-hidden="true" /><h3>{{ q('settingsTitle') }}</h3><span class="quality-save-note" :class="{ dirty }" role="status" data-testid="quality-save-status"><span aria-hidden="true"></span>{{ q(dirty ? 'unsaved' : 'saved') }}</span></div>
-            <button type="submit" class="quality-button" :disabled="busy || stateLoading || !state" data-testid="quality-save-config"><Icon name="check" size="sm" aria-hidden="true" />{{ q(busy ? 'saving' : 'saveConfiguration') }}</button>
+            <button type="submit" class="quality-button primary" :disabled="busy || stateLoading || !state" data-testid="quality-save-config"><Icon name="check" size="sm" aria-hidden="true" />{{ q(busy ? 'saving' : 'saveConfiguration') }}</button>
           </div>
           <fieldset class="quality-config-body" :disabled="busy || stateLoading || !state">
             <div class="quality-config-target">
-              <label><span>{{ q('current') }}</span><select :value="currentID ?? ''" :aria-label="q('current')" @change="selectAccount(Number(($event.target as HTMLSelectElement).value))"><option v-if="!accounts.some(account => account.id === currentID) && state" :value="state.account_id">{{ state.name }}</option><option v-for="account in accounts" :key="account.id" :value="account.id">{{ account.name }}</option></select></label>
+              <label><span>{{ q('current') }}</span><select :value="currentID ?? ''" :aria-label="q('current')" @change="changeEditor(Number(($event.target as HTMLSelectElement).value))"><option v-if="!accounts.some(account => account.id === currentID) && state" :value="state.account_id">{{ state.name }}</option><option v-for="account in accounts" :key="account.id" :value="account.id">{{ account.name }}</option></select></label>
               <span class="quality-tag">{{ state?.platform ?? '—' }} · {{ state?.type ?? '—' }}</span>
               <span v-if="editingPlan" class="quality-muted quality-mono">{{ q('configuration') }} #{{ editingPlan }}</span>
             </div>
@@ -100,59 +112,114 @@
           </div>
         </details>
 
-        <div class="quality-run-toolbar">
-          <div class="quality-legend" :aria-label="q('resultLegend')"><span v-for="status in legendStatuses" :key="status"><AccountQualityVerdict :test="form.test" :status="status" compact /><span>{{ q(qualityStatus(form.test, status).label) }}</span></span></div>
-          <div class="quality-actions"><button type="button" class="quality-button ghost" :disabled="busy || !state || active || stateLoading" data-testid="quality-run" @click="runTests(false)"><Icon name="play" size="xs" aria-hidden="true" />{{ q('run') }}</button><button type="button" class="quality-button" :disabled="busy || !selected.size" data-testid="quality-run-batch" @click="runTests(true)"><Icon name="play" size="xs" aria-hidden="true" />{{ q('runBatch', { count: selected.size }) }}</button></div>
-        </div>
-        <p class="quality-rate-scope">{{ form.test === 'candy' ? q('rateScope', { model: form.model || '—', effort: form.effort }) : q('quotaShort') }}</p>
+      </section>
+      </div>
         <section v-if="batchReport.length" class="quality-notice" aria-live="polite"><ul><li v-for="line in batchReport" :key="line">{{ line }}</li></ul></section>
 
-        <section class="quality-card quality-accounts" data-testid="quality-account-list">
-          <div class="quality-section-head quality-list-toolbar">
-            <div class="quality-heading"><h3>{{ q('accounts') }}</h3><span class="quality-count">{{ total }}</span><span v-if="selected.size" class="quality-muted">{{ q('selected', { count: selected.size }) }}</span></div>
-            <div class="quality-list-tools"><form class="quality-search" @submit.prevent="searchAccounts"><Icon name="search" size="sm" aria-hidden="true" /><input id="quality-search" v-model="search" :aria-label="q('search')" :placeholder="q('search')" /><button type="submit" :aria-label="q('search')"><Icon name="arrowRight" size="xs" aria-hidden="true" /></button></form><button v-if="selected.size" type="button" class="quality-text-button" @click="selected = new Set()">{{ q('deselect') }}</button><button v-if="selected.size" type="button" class="quality-button ghost small" :disabled="busy" @click="cancelSelected">{{ q('cancelSelected') }}</button></div>
+
+      <section class="quality-card quality-accounts" data-testid="quality-account-list" :aria-label="q('overview')">
+        <div class="quality-section-head quality-list-toolbar">
+          <div class="quality-filters">
+            <button v-for="item in filters" :key="item.key" type="button" :aria-pressed="filter === item.key" @click="filter = item.key">
+              {{ q(item.key) }} <span class="quality-mono">{{ item.count }}</span>
+            </button>
           </div>
-          <div class="quality-list-head quality-account-grid"><span><input type="checkbox" :checked="allPageSelected" :disabled="!accounts.length" :aria-label="q('selectPage')" @change="togglePage" /></span><span>{{ q('accountName') }}</span><span>{{ q('latestResult') }}</span><span>{{ form.test === 'candy' ? q('correctRate') : q('testModel') }}</span><span>{{ q('recentResults') }}</span><span>{{ q('action') }}</span></div>
-          <p v-if="listLoading" class="quality-empty">{{ t('common.loading') }}</p>
-          <template v-else>
-            <article v-for="row in accountRows" :key="row.account.id" :class="['quality-account', { open: expandedID === row.account.id }]">
-              <div class="quality-account-grid quality-account-row">
-                <input type="checkbox" :aria-label="`${q('selected', { count: 1 })}: ${row.account.name}`" :checked="selected.has(row.account.id)" :data-testid="`quality-select-${row.account.id}`" @change="toggleSelected(row.account.id)" />
-                <div class="quality-credential"><button type="button" class="quality-account-toggle" :disabled="busy" :aria-expanded="expandedID === row.account.id" :aria-controls="`quality-history-${row.account.id}`" :data-testid="`quality-account-${row.account.id}`" @click="toggleAccount(row.account.id)"><Icon name="chevronRight" size="xs" class="quality-chevron" aria-hidden="true" /><span>{{ row.account.name }}</span></button><div class="quality-credential-tags"><span class="quality-tag">{{ row.account.platform }}</span><span class="quality-tag">{{ row.account.type }}</span><span v-if="row.account.id === currentID" class="quality-tag current">{{ q('current') }}</span><span v-if="state?.account_id === row.account.id && state?.quarantine_policy?.phase === 'quarantined'" class="quality-tag">{{ q('quarantinePhase_quarantined') }}</span><span v-if="row.paused" class="quality-tag paused">{{ q('pausedShort') }}</span></div></div>
-                <div class="quality-latest"><template v-if="row.latest"><div class="quality-latest-top"><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(row.latest)" :reviewed="row.latest.result.reviewed" /><span v-if="row.latest.spec.test === 'pelican' && row.latest.result.status === 'review'" class="quality-muted">{{ q('review') }}</span></div><AccountQualityMetrics v-if="row.latest.result.results?.length" :results="row.latest.result.results" /><span class="quality-time quality-mono">{{ formatTime(row.latest.created_at) }}</span></template><template v-else-if="row.summary"><AccountQualityVerdict :test="form.test" :status="row.summary.status" /><span class="quality-time quality-mono">{{ formatTime(row.summary.time) }}</span></template><span v-else class="quality-none">{{ q(row.loaded ? 'notTested' : 'viewRecords') }}</span></div>
-                <div class="quality-rate"><template v-if="form.test === 'candy' && row.rate.percent !== null"><b class="quality-mono">{{ row.rate.percent }}%</b><small class="quality-mono">{{ row.rate.correct }}/{{ row.rate.total }}</small></template><span v-else-if="form.test !== 'candy'" class="quality-mono quality-test-model">{{ row.latest?.spec.model ?? row.summary?.model ?? '—' }}</span><span v-else class="quality-none">—</span></div>
-                <div class="quality-marks"><button v-for="run in row.runs.slice(0, 20).reverse()" :key="run.id" type="button" class="quality-mark-hit" :disabled="busy" :aria-label="`${formatTime(run.created_at)} ${run.spec.model} ${q(qualityStatus(form.test, qualityRunStatus(run)).label)}`" @click="openDetails(run)"><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(run)" :reviewed="run.result.reviewed" compact :dim="run.spec.model !== form.model || run.spec.effort !== requestSpec().effort" /></button><span v-if="!row.runs.length" class="quality-none">—</span></div>
-                <button v-if="row.running" type="button" class="quality-button ghost small" :disabled="busy" @click="cancelAccount(row.account.id)"><Icon name="x" size="xs" aria-hidden="true" />{{ q('stop') }}</button><button v-else type="button" class="quality-button small" :disabled="busy || !state || stateLoading" @click="runAccount(row.account.id)"><Icon name="play" size="xs" aria-hidden="true" />{{ q('test') }}</button>
+          <label class="quality-search"><Icon name="search" size="sm" aria-hidden="true" />
+            <input id="quality-search" v-model="search" type="search" :aria-label="q('searchAccounts')" :placeholder="q('searchAccounts')" />
+          </label>
+        </div>
+        <div v-if="selected.size" class="quality-selection quality-actions">
+          <strong>{{ q('selected', { count: selected.size }) }}</strong>
+          <button type="button" class="quality-button small primary" :disabled="busy" @click="openEditor([...selected][0])">{{ q('batchEdit') }}</button>
+          <button type="button" class="quality-button ghost small" :disabled="busy" @click="cancelSelected">{{ q('cancelSelected') }}</button>
+          <button type="button" class="quality-text-button" @click="selected = new Set()">{{ q('deselect') }}</button>
+        </div>
+        <div class="quality-list-head quality-account-grid">
+          <input type="checkbox" :checked="allPageSelected" :indeterminate="!allPageSelected && accountRows.some(row => selected.has(row.id))" :disabled="!accountRows.length" :aria-label="q('selectFiltered')" @change="togglePage" />
+          <span>{{ q('accountName') }}</span>
+          <span v-for="test in tests" :key="test">{{ q(test) }}</span>
+          <span>{{ q('action') }}</span>
+        </div>
+        <p v-if="listLoading && !accounts.length" class="quality-empty">{{ t('common.loading') }}</p>
+        <template v-else>
+          <article v-for="row in accountRows" :key="row.id" :class="['quality-account', { open: expandedID === row.id }]">
+            <div class="quality-account-grid quality-account-row">
+              <input type="checkbox" :aria-label="row.name" :checked="selected.has(row.id)" :data-testid="`quality-select-${row.id}`" @change="toggleSelected(row.id)" />
+              <div class="quality-credential">
+                <button type="button" class="quality-account-toggle" :disabled="busy" :aria-expanded="expandedID === row.id" :aria-controls="`quality-history-${row.id}`" :data-testid="`quality-account-${row.id}`" :title="row.name" @click="toggleAccount(row)">
+                  <Icon name="chevronRight" size="xs" class="quality-chevron" aria-hidden="true" /><span>{{ row.name }}</span>
+                </button>
+                <div class="quality-credential-tags">
+                  <span class="quality-mono">#{{ row.id }}</span><span>{{ row.platform }} · {{ row.type }}</span>
+                  <Icon v-if="row.scheduled" name="clock" size="xs" :title="q('scheduleEnabled')" />
+                  <span v-if="row.phase && row.phase !== 'normal'" class="quality-tag paused">{{ q(`quarantinePhase_${row.phase}`) }}</span>
+                  <span v-if="row.paused" class="quality-tag paused">{{ q('pausedShort') }}</span>
+                </div>
               </div>
-              <div v-if="expandedID === row.account.id" :id="`quality-history-${row.account.id}`" class="quality-history-panel">
-                <div class="quality-history-heading"><h4>{{ q('history') }}</h4><button type="button" class="quality-text-button" :disabled="busy || !row.runs.length" @click="clearHistory">{{ q('clear') }}</button></div>
-                <p v-if="row.account.id === currentID && stateLoading" class="quality-empty compact">{{ t('common.loading') }}</p>
-                <div v-else-if="row.runs.length" class="quality-history-grid">
-                  <article v-for="(run, runIndex) in row.runs" :key="run.id" class="quality-history-card" :data-testid="`quality-history-run-${run.id}`">
-                    <div class="quality-history-card-head"><span><Icon name="calendar" size="xs" aria-hidden="true" /><time class="quality-mono">{{ formatTime(run.created_at) }}</time></span><span class="quality-record-model"><Icon name="sparkles" size="xs" aria-hidden="true" /><span class="quality-mono">{{ run.spec.model }}<span v-if="run.spec.effort !== 'none'"> ({{ run.spec.effort }})</span></span></span><span class="quality-record-source">{{ q(run.quarantine_cycle ? 'quarantineRetest' : run.plan_revision ? 'scheduled' : 'manual') }}</span></div>
+              <button v-for="cell in row.cells" :key="cell.test" type="button" class="quality-cell" :disabled="busy"
+                :aria-expanded="expandedID === row.id && form.test === cell.test"
+                :aria-label="[row.name, q(cell.test), cell.latest?.status === 'review' ? q('pendingReview') : cell.latest ? q(qualityStatus(cell.test, cell.latest.status).label) : q('notTested')].join(' · ')"
+                :title="cell.latest?.model" @click="toggleAccount(row, cell.test)">
+                <span class="quality-cell-label">{{ q(cell.test) }}</span>
+                <template v-if="cell.latest">
+                  <span v-if="cell.latest.status === 'review'" class="quality-verdict warn"><Icon name="clock" size="xs" aria-hidden="true" />{{ q('pendingReview') }}</span>
+                  <AccountQualityVerdict v-else :test="cell.test" :status="cell.latest.status" />
+                  <time class="quality-mono" :datetime="cell.latest.created_at">{{ formatTime(cell.latest.created_at) }}</time>
+                </template>
+                <span v-else class="quality-none">{{ q('untested') }}</span>
+              </button>
+              <div class="quality-row-tools">
+                <button v-if="row.running" type="button" class="quality-button small danger" :disabled="busy" @click="cancelAccount(row.id)">{{ q('stop') }}</button>
+                <button type="button" class="quality-button small ghost" :disabled="busy" :data-testid="`quality-configure-${row.id}`" @click="openEditor(row.id)">
+                  <Icon name="cog" size="xs" aria-hidden="true" />{{ q('configure') }}
+                </button>
+              </div>
+            </div>
+            <div v-if="expandedID === row.id" :id="`quality-history-${row.id}`" class="quality-history-panel">
+              <div class="quality-history-heading">
+                <div class="quality-actions">
+                  <strong>{{ q('history') }}</strong>
+                  <button v-for="test in tests" :key="test" type="button" class="quality-button small" :aria-pressed="test === form.test" :disabled="busy" @click="selectTest(test)">{{ q(test) }}</button>
+                </div>
+                <div class="quality-actions">
+                  <button type="button" class="quality-button small primary" :disabled="busy || row.running || !state || stateLoading" @click="runAccount(row.id)"><Icon name="play" size="xs" aria-hidden="true" />{{ q('test') }} · {{ q(form.test) }}</button>
+                  <button type="button" class="quality-text-button" :disabled="busy || !filteredRuns.length" @click="clearHistory">{{ q('clear') }}</button>
+                </div>
+              </div>
+              <div v-if="filteredRuns.length" class="quality-trend">
+                <strong v-if="form.test === 'candy' && rate.percent !== null" class="quality-mono">{{ q('correctRate') }} {{ rate.percent }}% · {{ rate.correct }}/{{ rate.total }}</strong>
+                <div class="quality-marks"><button v-for="run in filteredRuns.slice(0, 20).reverse()" :key="run.id" type="button" class="quality-mark-hit" :disabled="busy" :aria-label="`${formatTime(run.created_at)} ${run.spec.model} ${q(qualityStatus(form.test, qualityRunStatus(run)).label)}`" @click="openDetails(run)"><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(run)" :reviewed="run.result.reviewed" compact :dim="run.spec.model !== form.model || run.spec.effort !== requestSpec().effort" /></button><span v-if="!filteredRuns.length" class="quality-none">—</span></div>
+                <span class="quality-muted">{{ q('historyHint') }}</span>
+              </div>
+                <p v-if="row.id === currentID && stateLoading" class="quality-empty compact">{{ t('common.loading') }}</p>
+                <div v-else-if="filteredRuns.length" class="quality-history-grid">
+                  <article v-for="run in filteredRuns" :key="run.id" class="quality-history-card" :data-testid="`quality-history-run-${run.id}`">
+                    <button type="button" class="quality-history-card-head" :aria-expanded="expandedRun === run.id" @click="expandedRun = expandedRun === run.id ? null : run.id">
+                      <Icon name="chevronRight" size="xs" class="quality-chevron" aria-hidden="true" /><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(run)" :reviewed="run.result.reviewed" /><span><Icon name="calendar" size="xs" aria-hidden="true" /><time class="quality-mono">{{ formatTime(run.created_at) }}</time></span><span class="quality-record-model"><Icon name="sparkles" size="xs" aria-hidden="true" /><span class="quality-mono">{{ run.spec.model }}<span v-if="run.spec.effort !== 'none'"> ({{ run.spec.effort }})</span></span></span><span class="quality-record-source">{{ q(run.quarantine_cycle ? 'quarantineRetest' : run.plan_revision ? 'scheduled' : 'manual') }}</span></button>
+                    <template v-if="expandedRun === run.id">
                     <div class="quality-history-card-body"><div><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(run)" :reviewed="run.result.reviewed" /><span v-if="run.result.action" class="quality-tag">{{ q(run.result.action) }}</span><span v-if="run.paused_account" class="quality-tag paused">{{ q('pausedShort') }}</span><span v-if="run.result.status === 'review'" class="quality-review-note">{{ q('review') }}</span><AccountQualityMetrics v-if="run.result.results?.length" :results="run.result.results" /><p v-if="run.result.message" class="quality-result-message">{{ run.result.message }}</p></div><button type="button" class="quality-button ghost small" :disabled="busy" @click="openDetails(run)"><Icon name="eye" size="xs" aria-hidden="true" />{{ q('details') }}</button></div>
-                    <AccountQualityDrawing v-if="form.test === 'pelican' && runIndex < 4 && run.state === 'completed' && (run.result.status === 'review' || run.result.reviewed)" :html="drawings.get(run.id)" :title="q('preview')" @visible="loadDrawing(run)">
+                    <AccountQualityDrawing v-if="form.test === 'pelican' && run.state === 'completed' && (run.result.status === 'review' || run.result.reviewed)" :html="drawings.get(run.id)" :title="q('preview')" @visible="loadDrawing(run)">
                       <button type="button" class="quality-drawing-button" :aria-label="q('openDrawing')" @click="openDetails(run)"></button>
                     </AccountQualityDrawing>
+                    </template>
                   </article>
                 </div>
                 <p v-else class="quality-empty compact">{{ q('noHistory') }}</p>
-              </div>
-            </article>
-            <p v-if="!accounts.length" class="quality-empty">{{ q('emptyAccounts') }}</p>
-          </template>
-          <div class="quality-pagination"><span>{{ q('page', { page }) }}</span><div class="quality-actions"><button type="button" class="quality-button ghost small" :disabled="page <= 1 || listLoading" @click="page--; loadAccounts()"><Icon name="chevronLeft" size="xs" aria-hidden="true" />{{ q('prev') }}</button><button type="button" class="quality-button ghost small" :disabled="page * 20 >= total || listLoading" @click="page++; loadAccounts()">{{ q('next') }}<Icon name="chevronRight" size="xs" aria-hidden="true" /></button></div></div>
-        </section>
-        <details v-if="metadata" class="quality-footnote"><summary>{{ q('testNotes') }}</summary><p>{{ q('quota') }}</p><p>{{ q('heuristic') }}</p><p class="quality-mono">{{ metadata.detector_revision }}</p><pre>{{ metadata.fingerprint_license }}</pre></details>
+            </div>
+          </article>
+          <p v-if="!accountRows.length && !listError" class="quality-empty">{{ q(accounts.length ? 'noMatch' : 'emptyAccounts') }}
+            <button v-if="accounts.length" type="button" class="quality-text-button" @click="search = ''; filter = 'all'">{{ q('resetFilter') }}</button>
+          </p>
+        </template>
       </section>
+        <details v-if="metadata" class="quality-footnote"><summary>{{ q('testNotes') }}</summary><p>{{ q('quota') }}</p><p>{{ q('heuristic') }}</p><p class="quality-mono">{{ metadata.detector_revision }}</p><pre>{{ metadata.fingerprint_license }}</pre></details>
       <AccountQualityDetails :run="detail" @close="detail = null" @reviewed="reviewed" />
     </div>
   </AppLayout>
 </template>
 
-
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, nextTick, watch, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -165,8 +232,8 @@ import { qualityPassRate, qualityRunStatus, qualityStatus } from '@/utils/accoun
 import '@/styles/account-quality.css'
 import { accountsAPI } from '@/api/admin/accounts'
 import { groupsAPI } from '@/api/admin/groups'
-import { accountQualityAPI, type QualityPolicyInput, type QualityMetadata, type QualityPlan, type QualityRequest, type QualityRun, type QualityState, type QualityTest } from '@/api/admin/accountQuality'
-import type { AccountListItem, ClaudeModel, AdminGroup } from '@/types'
+import { accountQualityAPI, type QualityOverviewRow, type QualityPolicyInput, type QualityMetadata, type QualityPlan, type QualityRequest, type QualityRun, type QualityState, type QualityTest } from '@/api/admin/accountQuality'
+import type { ClaudeModel, AdminGroup } from '@/types'
 import { useAppStore } from '@/stores/app'
 
 const { t } = useI18n()
@@ -186,21 +253,21 @@ function newSpec(test: QualityTest): QualityRequest {
 }
 const form = reactive<QualityRequest>(defaultSpec('candy'))
 const settingsForm = ref<HTMLFormElement>()
-const accounts = ref<AccountListItem[]>([])
+const accounts = ref<QualityOverviewRow[]>([])
 const models = ref<ClaudeModel[]>([])
 const selected = ref(new Set<number>())
 const currentID = ref<number | null>(null)
 const expandedID = ref<number | null>(null)
-// Only accounts opened by the administrator are read in full. The other rows
-// use the existing lightweight list summary, avoiding a request per row/poll.
-const snapshots = reactive(new Map<number, QualityState>())
-const pendingRuns = reactive(new Map<number, QualityRun>())
-let pendingCursor = 0
+const editor = ref<HTMLElement>()
+const editorOpen = ref(false)
+const expandedRun = ref<number | null>(null)
+const listError = ref('')
+const filterKeys = ['attention', 'pendingReview', 'running', 'untested'] as const
+const filter = ref<'all' | typeof filterKeys[number]>('all')
 const state = ref<QualityState | null>(null)
 const metadata = ref<QualityMetadata | null>(null)
 const detail = ref<QualityRun | null>(null)
-// The history API returns summaries. Fetch at most the four newest visible
-// thumbnails per expanded account and keep only their first drawing.
+// Request drawing content only after a specific run is expanded.
 const drawings = reactive(new Map<number, string>())
 const drawingLoads = new Set<number>()
 async function loadDrawing(run: QualityRun) {
@@ -217,8 +284,6 @@ const stateLoading = ref(false)
 const busy = ref(false)
 const loadError = ref('')
 const search = ref('')
-const page = ref(1)
-const total = ref(0)
 const interval = ref(360)
 const planEnabled = ref(false)
 const editingPlan = ref<number | null>(null)
@@ -246,20 +311,36 @@ let editorReady = false
 let timer: ReturnType<typeof setTimeout> | undefined
 const filteredRuns = computed(() => state.value?.runs.filter(run => run.spec.test === form.test) ?? [])
 const active = computed(() => state.value?.runs.some(run => run.state === 'queued' || run.state === 'running') ?? false)
-const allPageSelected = computed(() => accounts.value.length > 0 && accounts.value.every(account => selected.value.has(account.id)))
 const prompt = computed(() => form.test === 'candy' ? metadata.value?.candy_prompt : form.test === 'pelican' ? metadata.value?.variants.find(v => v.id === form.variant)?.prompt : '')
-const formatTime = (time: string) => new Date(time).toLocaleString(undefined, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+const formatTime = (time: string) => {
+  const date = new Date(time)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
 const legendStatuses = computed(() => form.test === 'candy' ? ['passed', 'wrong', 'error', 'skipped'] : form.test === 'fingerprint' ? ['passed', 'wrong', 'error'] : form.test === 'pelican' ? ['review', 'error', 'skipped'] : ['passed', 'restricted', 'limited', 'auth_error'])
-const accountRows = computed(() => accounts.value.map(account => {
-  const snapshot = account.id === currentID.value ? state.value ?? snapshots.get(account.id) : snapshots.get(account.id)
-  let runs = snapshot?.runs.filter(run => run.spec.test === form.test) ?? []
-  const pending = pendingRuns.get(account.id)
-  if (pending?.spec.test === form.test) runs = [pending, ...runs.filter(run => run.id !== pending.id)]
-  const observation = account.extra?.quality_last_result as { test?: string; status?: string; model?: string; time?: string } | undefined
-  const summary = !snapshot && observation?.test === form.test && observation.status && observation.model && observation.time ? { status: observation.status, model: observation.model, time: observation.time } : null
-  const pause = account.extra?.quality_pause as { paused?: boolean } | undefined
-  return { account, runs, latest: runs[0], summary, loaded: !!snapshot, rate: qualityPassRate(runs, form.model, requestSpec().effort), paused: snapshot?.quality_pause?.paused ?? pause?.paused ?? false, running: !!pending || (snapshot?.runs.some(run => run.state === 'queued' || run.state === 'running') ?? false) }
+const rate = computed(() => qualityPassRate(filteredRuns.value, form.model, requestSpec().effort))
+const classified = computed(() => accounts.value.map(row => {
+  const cells = tests.map(test => ({ test, latest: row.latest[test] }))
+  const statuses = cells.map(cell => cell.latest?.status)
+  const running = statuses.some(status => status === 'queued' || status === 'running')
+  const attention = row.paused || row.phase !== 'normal' || statuses.some(status =>
+    status && !['passed', 'review', 'queued', 'running', 'cancelled', 'skipped', 'unsupported'].includes(status))
+  return { ...row, cells, running, attention, pendingReview: statuses.includes('review'), untested: !statuses.some(Boolean) }
 }))
+const filters = computed(() => [
+  { key: 'all' as const, count: accounts.value.length },
+  ...filterKeys.map(key => ({
+    key, count: classified.value.filter(row => row[key]).length
+  }))
+])
+const accountRows = computed(() => {
+  const needle = search.value.trim().toLowerCase()
+  return classified.value.filter(row =>
+    (filter.value === 'all' || row[filter.value]) &&
+    (!needle || row.name.toLowerCase().includes(needle) || ('#' + row.id).includes(needle)))
+})
+const allPageSelected = computed(() => !!accountRows.value.length && accountRows.value.every(row => selected.value.has(row.id)))
+watch([filter, search], () => { expandedID.value = null; expandedRun.value = null })
 const errorMessage = (error: unknown) => {
   const responseError = error as { response?: { data?: { message?: string } }; message?: string }
   return responseError.response?.data?.message || responseError.message || q('actionError')
@@ -305,6 +386,7 @@ function loadEditor() {
 }
 function selectTest(test: QualityTest) {
   if (test === form.test || busy.value) return
+  expandedRun.value = null
   rememberEditor(); Object.assign(form, newSpec(test)); loadEditor()
 }
 function navigateTests(event: KeyboardEvent, test: QualityTest) {
@@ -316,36 +398,89 @@ function navigateTests(event: KeyboardEvent, test: QualityTest) {
   else return
   event.preventDefault(); selectTest(tests[index]!); document.getElementById(`quality-tab-${tests[index]}`)?.focus()
 }
-async function toggleAccount(id: number) {
-  if (busy.value) return
-  if (id === currentID.value) expandedID.value = expandedID.value === id ? null : id
-  else await selectAccount(id)
+function closeEditor() {
+  editorOpen.value = false
+  const query = { ...route.query }
+  delete query.account
+  void router.replace({ query })
 }
-async function refreshPage() { snapshots.clear(); await Promise.all([loadAccounts(), refreshState()]) }
-function cacheSnapshot(value: QualityState) {
-  snapshots.set(value.account_id, value)
-  const pending = pendingRuns.get(value.account_id)
-  if (pending && !value.runs.some(run => run.id === pending.id && (run.state === 'queued' || run.state === 'running'))) pendingRuns.delete(value.account_id)
+async function openEditor(id = currentID.value ?? accountRows.value[0]?.id ?? accounts.value[0]?.id) {
+  if (!id || busy.value) return
+  editorOpen.value = true
+  void changeEditor(id)
+  await nextTick()
+  editor.value?.scrollIntoView?.({ block: 'nearest' })
+}
+async function changeEditor(id: number) {
+  expandedID.value = null
+  expandedRun.value = null
+  void router.replace({ query: { ...route.query, account: String(id) } })
+  await selectAccount(id)
+}
+async function toggleAccount(row: QualityOverviewRow, test?: QualityTest) {
+  if (busy.value) return
+  expandedRun.value = null
+  if (expandedID.value === row.id && (!test || test === form.test)) {
+    expandedID.value = null
+    return
+  }
+  if (editorOpen.value) closeEditor()
+  expandedID.value = row.id
+  const latest = tests.reduce((best, item) => (row.latest[item]?.id ?? 0) > (row.latest[best]?.id ?? 0) ? item : best, tests[0]!)
+  selectTest(test ?? latest)
+  await selectAccount(row.id)
+}
+async function refreshPage() {
+  await Promise.all([loadAccounts(), (editorOpen.value || expandedID.value) && refreshState()])
 }
 function toggleSelected(id: number) { const next = new Set(selected.value); if (next.has(id)) next.delete(id); else next.add(id); selected.value = next }
-function togglePage() { const next = new Set(selected.value); for (const account of accounts.value) { if (allPageSelected.value) next.delete(account.id); else next.add(account.id) } selected.value = next }
-async function loadAccounts() {
-  const version = ++listVersion
-  listLoading.value = true
-  try { const data = await accountsAPI.list(page.value, 20, { search: search.value, lite: 'true' }); if (disposed || version !== listVersion) return; accounts.value = data.items; total.value = data.total; for (const id of snapshots.keys()) if (id !== currentID.value && !data.items.some(account => account.id === id)) snapshots.delete(id); if (!currentID.value && data.items[0]) void selectAccount(data.items[0].id) }
-  catch (error) { if (!disposed && version === listVersion) app.showError(errorMessage(error)) }
-  finally { if (version === listVersion) listLoading.value = false }
+function togglePage() {
+  const next = new Set(selected.value)
+  for (const row of accountRows.value) {
+    if (allPageSelected.value) next.delete(row.id)
+    else next.add(row.id)
+  }
+  selected.value = next
 }
-function searchAccounts() { page.value = 1; void loadAccounts() }
+async function loadAccounts(quiet = false) {
+  const version = ++listVersion
+  if (!quiet) listLoading.value = true
+  try {
+    const rows: QualityOverviewRow[] = []
+    let cursor = 0
+    do {
+      const data = await accountQualityAPI.overview(cursor)
+      if (disposed || version !== listVersion) return
+      rows.push(...data.items)
+      if (data.next && data.next <= cursor) throw new Error(q('loadError'))
+      cursor = data.next
+    } while (cursor)
+    accounts.value = rows
+    const ids = new Set(rows.map(row => row.id))
+    for (const id of selected.value) if (!ids.has(id)) selected.value.delete(id)
+    if (currentID.value && !ids.has(currentID.value)) {
+      stateVersion++
+      stateLoading.value = false
+      expandedID.value = currentID.value = null
+      state.value = null
+      if (editorOpen.value) closeEditor()
+    }
+    listError.value = ''
+  } catch (error) {
+    if (!disposed && version === listVersion) listError.value = q('loadError') + ' · ' + errorMessage(error)
+  } finally {
+    if (version === listVersion) listLoading.value = false
+  }
+}
 async function selectAccount(id: number) {
-  if (currentID.value === id || busy.value) return
+  if (busy.value) return
+  if (currentID.value === id) return refreshState(false)
   rememberEditor()
   drawings.clear()
-  currentID.value = id; expandedID.value = id; state.value = null; models.value = []; editingPlan.value = null; detail.value = null; detailVersion++; loadError.value = ''
+  currentID.value = id; state.value = null; models.value = []; editingPlan.value = null; detail.value = null; detailVersion++; loadError.value = ''
   editorReady = false
   Object.assign(form, defaultSpec(form.test)); interval.value = 360; planEnabled.value = false; savedSignature.value = ''
   Object.assign(policyForm, defaultPolicy()); savedPolicySignature.value = JSON.stringify(policyForm)
-  void router.replace({ query: { ...route.query, account: String(id) } })
   const modelPromise = accountsAPI.getAvailableModels(id).then(value => { if (!disposed && currentID.value === id) { models.value = value; if (!form.model) form.model = newSpec(form.test).model } }).catch(() => { /* Custom model IDs remain usable when discovery is unsupported. */ })
   await Promise.all([refreshState(false), modelPromise])
 }
@@ -354,7 +489,7 @@ async function refreshState(quiet = true) {
   if (!id || disposed) return
   const version = ++stateVersion
   if (!quiet) stateLoading.value = true
-  try { const value = await accountQualityAPI.state(id); if (!disposed && version === stateVersion && currentID.value === id) { state.value = value; cacheSnapshot(value); loadError.value = ''; if (!editorReady) { loadEditor(); loadPolicy(); editorReady = true } else if (!policyDirty.value && value.quarantine_policy && value.quarantine_policy.revision !== policyForm.revision) { reloadPolicy() } } }
+  try { const value = await accountQualityAPI.state(id); if (!disposed && version === stateVersion && currentID.value === id) { state.value = value; loadError.value = ''; if (!editorReady) { loadEditor(); loadPolicy(); editorReady = true } else if (!policyDirty.value && value.quarantine_policy && value.quarantine_policy.revision !== policyForm.revision) { reloadPolicy() } } }
   catch (error) { if (!disposed && version === stateVersion && currentID.value === id) loadError.value = `${q('loadError')}: ${errorMessage(error)}` }
   finally { if (version === stateVersion) stateLoading.value = false }
 }
@@ -362,7 +497,7 @@ async function act(action: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
   try { await action() } catch (error) { app.showError(errorMessage(error)) }
-  finally { busy.value = false; await refreshState() }
+  finally { await Promise.all([refreshState(), loadAccounts(true)]); busy.value = false }
 }
 async function forAccounts(ids: number[], action: (id: number) => Promise<unknown>, success: string) {
   // Bounded admin requests; the durable server queue controls model concurrency.
@@ -377,9 +512,17 @@ async function runTests(batch: boolean) {
   if (!settingsForm.value?.reportValidity()) return
   const ids = batch ? [...selected.value] : currentID.value ? [currentID.value] : []
   const spec = requestSpec()
-  await act(async () => { await forAccounts(ids, async id => { const run = await accountQualityAPI.run(id, spec); if (!disposed) pendingRuns.set(id, run) }, q('started')) })
+  await act(async () => { await forAccounts(ids, async id => { await accountQualityAPI.run(id, spec) }, q('started')) })
 }
-async function runAccount(id: number) { if (busy.value) return; await selectAccount(id); await runTests(false) }
+async function runAccount(id: number) {
+  if (busy.value || currentID.value !== id) return
+  if (!settingsForm.value?.checkValidity()) {
+    await openEditor(id)
+    settingsForm.value?.reportValidity()
+    return
+  }
+  await runTests(false)
+}
 async function cancelAccount(id: number) { await act(() => accountQualityAPI.cancel(id)) }
 async function cancelSelected() { const ids = [...selected.value]; await act(() => forAccounts(ids, id => accountQualityAPI.cancel(id), q('cancelled'))) }
 async function resume() { const id = currentID.value; if (id && window.confirm(q('resumeConfirm', { id }))) await act(async () => { await accountQualityAPI.resume(id); policyDrafts.delete(id); editorReady = false; app.showSuccess(q('resumed')) }) }
@@ -452,27 +595,25 @@ async function openDetails(run: QualityRun) {
   if (busy.value) return
   if (currentID.value !== run.account_id) await selectAccount(run.account_id)
   const version = ++detailVersion
-  await act(async () => { const value = await accountQualityAPI.detail(run.account_id, run.id); if (!disposed && version === detailVersion && currentID.value === run.account_id) detail.value = value })
+  busy.value = true
+  try {
+    const value = await accountQualityAPI.detail(run.account_id, run.id)
+    if (!disposed && version === detailVersion && currentID.value === run.account_id) detail.value = value
+  } catch (error) { app.showError(errorMessage(error)) }
+  finally { busy.value = false }
 }
-async function reviewed() { detail.value = null; await refreshState() }
+async function reviewed() { detail.value = null; await refreshPage() }
 async function poll() {
   if (disposed) return
-  if (document.visibilityState !== 'hidden') {
-    // The current account plus at most three submitted batch jobs per tick.
-    // Rotate large batches rather than polling every account at once.
-    const ids = [...pendingRuns.keys()].filter(id => id !== currentID.value)
-    const checking = Array.from({ length: Math.min(3, ids.length) }, (_, index) => ids[(pendingCursor + index) % ids.length]!)
-    pendingCursor = ids.length ? (pendingCursor + checking.length) % ids.length : 0
-    await Promise.all([refreshState(), ...checking.map(async id => {
-      try { const value = await accountQualityAPI.state(id); if (!disposed && pendingRuns.has(id)) cacheSnapshot(value) }
-      catch { /* Keep pending work visible; a later poll can recover. */ }
-    })])
+  if (document.visibilityState !== 'hidden' && !busy.value && !listLoading.value && !stateLoading.value) {
+    await Promise.all([loadAccounts(true), (editorOpen.value || expandedID.value) && refreshState()])
   }
-  if (!disposed) timer = setTimeout(poll, active.value || pendingRuns.size ? 3000 : 15000)
+  if (!disposed) timer = setTimeout(poll, classified.value.some(row => row.running) ? 3000 : 15000)
 }
 onMounted(async () => {
   const id = Number(route.query.account)
-  const initial = Number.isSafeInteger(id) && id > 0 ? selectAccount(id) : Promise.resolve()
+  editorOpen.value = Number.isSafeInteger(id) && id > 0
+  const initial = editorOpen.value ? selectAccount(id) : Promise.resolve()
   await Promise.all([initial, loadAccounts(), accountQualityAPI.metadata().then(value => { if (!disposed) metadata.value = value }).catch(() => {}), groupsAPI.getAll().then(value => { if (!disposed) groups.value = value }).catch(error => { if (!disposed) groupsError.value = `${q('groupsLoadError')}: ${errorMessage(error)}` })])
   if (!disposed) timer = setTimeout(poll, 3000)
 })

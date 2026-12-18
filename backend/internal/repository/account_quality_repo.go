@@ -644,3 +644,45 @@ func (r *accountQualityRepository) refresh(ctx context.Context, id int64) {
 func (r *accountRepository) RefreshQualitySnapshot(ctx context.Context, id int64) {
 	r.syncSchedulerAccountSnapshotDetached(ctx, id)
 }
+
+func (r *accountQualityRepository) Overview(ctx context.Context, after int64, limit int) ([]service.QualityOverviewRow, error) {
+	// Page accounts before looking up their bounded history. Never read result
+	// (which can contain multi-megabyte drawings) or fan out per-account requests.
+	rows, err := r.db.QueryContext(ctx, `
+ SELECT a.id,a.name,a.platform,a.type,coalesce(a.extra->'quality_pause'->>'paused'='true',false),
+        coalesce(p.phase,'normal'),
+        EXISTS(SELECT FROM account_quality_plans WHERE account_id=a.id AND enabled),
+        coalesce(latest.items,'{}'::jsonb)
+ FROM (SELECT id,name,platform,type,extra FROM accounts
+       WHERE deleted_at IS NULL AND id>$1 ORDER BY id LIMIT $2) a
+ LEFT JOIN account_quality_policies p ON p.account_id=a.id
+ LEFT JOIN LATERAL (
+    SELECT jsonb_object_agg(q.test,jsonb_build_object(
+        'id',q.id,'model',q.spec->>'model','created_at',q.created_at,
+        'status',CASE WHEN q.state='completed' THEN q.summary->>'status' ELSE q.state END
+    )) AS items
+    FROM (
+      SELECT DISTINCT ON (spec->>'test') spec->>'test' AS test,id,spec,state,summary,created_at
+      FROM account_quality_runs WHERE account_id=a.id
+        AND spec->>'test' IN ('candy','fingerprint','pelican','siwc')
+      ORDER BY spec->>'test',id DESC
+    ) q
+ ) latest ON true ORDER BY a.id`, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]service.QualityOverviewRow, 0)
+	for rows.Next() {
+		var v service.QualityOverviewRow
+		var items []byte
+		if err := rows.Scan(&v.ID, &v.Name, &v.Platform, &v.Type, &v.Paused, &v.Phase, &v.Scheduled, &items); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(items, &v.Latest); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}

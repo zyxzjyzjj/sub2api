@@ -126,7 +126,20 @@ export interface QualityMetadata {
   fingerprint_license: string
 }
 const base = (id: number) => `/admin/accounts/${id}/quality`
+export interface QualityOverviewRow {
+  id: number
+  name: string
+  platform: string
+  type: string
+  phase: QualityPolicy['phase']
+  paused: boolean
+  scheduled: boolean
+  latest: Partial<Record<QualityTest, { id: number; model: string; status: string; created_at: string }>>
+}
 export const accountQualityAPI = {
+  async overview(after = 0): Promise<{ items: QualityOverviewRow[]; next: number }> {
+    return (await apiClient.get('/admin/accounts/quality/overview', { params: { after } })).data
+  },
   async metadata(): Promise<QualityMetadata> { return (await apiClient.get('/admin/accounts/quality/metadata')).data },
   async state(id: number, test?: QualityTest): Promise<QualityState> { return (await apiClient.get(base(id), { params: { test } })).data },
   async run(id: number, spec: QualityRequest): Promise<QualityRun> { return (await apiClient.post(base(id) + '/run', spec)).data },

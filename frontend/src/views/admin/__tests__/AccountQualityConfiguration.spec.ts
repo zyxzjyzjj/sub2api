@@ -7,10 +7,10 @@ enableAutoUnmount(afterEach)
 afterEach(() => vi.useRealTimers())
 const mocks = vi.hoisted(() => ({ list: vi.fn(), state: vi.fn(), run: vi.fn(), savePlan: vi.fn(), getAvailableModels: vi.fn(), error: vi.fn(), success: vi.fn() }))
 vi.mock('@/api/admin/groups', () => ({ groupsAPI: { getAll: vi.fn().mockResolvedValue([]) } }))
-vi.mock('@/api/admin/accounts', () => ({ accountsAPI: { list: mocks.list, getAvailableModels: mocks.getAvailableModels } }))
-vi.mock('@/api/admin/accountQuality', () => ({ accountQualityAPI: { state: mocks.state, run: mocks.run, savePlan: mocks.savePlan, metadata: vi.fn().mockResolvedValue(null) } }))
+vi.mock('@/api/admin/accounts', () => ({ accountsAPI: { getAvailableModels: mocks.getAvailableModels } }))
+vi.mock('@/api/admin/accountQuality', () => ({ accountQualityAPI: { overview: mocks.list, state: mocks.state, run: mocks.run, savePlan: mocks.savePlan, metadata: vi.fn().mockResolvedValue(null) } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showError: mocks.error, showSuccess: mocks.success }) }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: vi.fn() }) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: { account: "1" } }), useRouter: () => ({ replace: vi.fn() }) }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot/></div>' } }))
 vi.mock('@/components/admin/account/AccountQualityDetails.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('vue-i18n', async importOriginal => ({ ...(await importOriginal<typeof import('vue-i18n')>()), useI18n: () => ({ t: (key: string) => key.split('.').at(-1) }) }))
@@ -27,7 +27,7 @@ const selectTest = async (wrapper: ReturnType<typeof mountView>, test: string) =
 beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset()
   stored = new Map(); nextID = 20
-  mocks.list.mockResolvedValue({ items: [{ id: 1, name: 'account-1' }, { id: 2, name: 'account-2' }], total: 2 })
+  mocks.list.mockResolvedValue({ items: [{ id: 1, name: 'account-1', latest: {}, phase: 'normal' }, { id: 2, name: 'account-2', latest: {}, phase: 'normal' }], total: 2 })
   mocks.getAvailableModels.mockResolvedValue([{ id: 'native-alias', display_name: 'Native alias' }])
   mocks.state.mockImplementation((id: number) => Promise.resolve(state(id)))
   mocks.run.mockImplementation((id: number, request: QualityRequest) => Promise.resolve({ id: id * 10, account_id: id, spec: request, state: 'queued', result: { status: '', results: [], confirmed_failure: false }, plan_revision: 0, created_at: '2026-12-02T02:00:00Z' }))
@@ -154,7 +154,7 @@ describe('account quality configuration workflow', () => {
 
   it('reads only the opened account at mount and bounds polling for submitted batch work', async () => {
     vi.useFakeTimers()
-    const accounts = Array.from({ length: 8 }, (_, index) => ({ id: index + 1, name: `account-${index + 1}` }))
+    const accounts = Array.from({ length: 8 }, (_, index) => ({ id: index + 1, name: `account-${index + 1}`, latest: {}, phase: "normal" }))
     mocks.list.mockResolvedValue({ items: accounts, total: accounts.length })
     const wrapper = mountView(); await flushPromises()
     expect(mocks.state).toHaveBeenCalledTimes(1)
@@ -163,8 +163,7 @@ describe('account quality configuration workflow', () => {
     expect(mocks.run).toHaveBeenCalledTimes(8)
     const beforePoll = mocks.state.mock.calls.length
     await vi.advanceTimersByTimeAsync(3000); await flushPromises()
-    expect(mocks.state.mock.calls.length - beforePoll).toBe(4)
-    await vi.advanceTimersByTimeAsync(3000); await flushPromises()
-    expect(mocks.state.mock.calls.length - beforePoll).toBe(8)
+    expect(mocks.state.mock.calls.length - beforePoll).toBe(1)
+    expect(mocks.list).toHaveBeenCalledTimes(3)
   })
 })
