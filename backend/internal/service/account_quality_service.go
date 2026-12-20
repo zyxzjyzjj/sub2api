@@ -147,10 +147,16 @@ func (s *AccountQualityService) run(job AccountQualityRun) {
 		outcome.Message = "Account credentials are unavailable"
 		return
 	}
-	if !account.IsActive() || (!account.IsSchedulableForModelWithContext(ctx, job.Spec.Model) && (!job.Spec.RetestPaused || !account.IsQualityPaused())) {
+	if reason := account.QualityTestBlock(ctx, job.Spec.Model, job.Spec.RetestPaused); reason != "" {
 		outcome.Status = "skipped"
-		outcome.Message = "Account is disabled, paused, cooling down or out of quota"
+		outcome.Message = reason
 		return
+	}
+	if job.Spec.RetestPaused && account.IsOllamaCloud() {
+		if s.gateway == nil || s.gateway.billingService == nil || validateOllamaCloudAccountModelPricingGate(s.gateway.billingService, account) != nil {
+			outcome.Status, outcome.Message = "skipped", "Ollama Cloud model pricing is unavailable"
+			return
+		}
 	}
 	if job.QuarantineCycle > 0 && (!policy.Enabled || policy.Phase != "quarantined" || policy.Cycle != job.QuarantineCycle || policy.IdentityHash != identity) {
 		outcome.Status = "skipped"
@@ -253,11 +259,13 @@ func (s *AccountQualityService) Run(ctx context.Context, accountID int64, spec a
 	if err != nil {
 		return nil, err
 	}
-	if !account.IsActive() {
-		return nil, errors.New("account is inactive")
+	// The server decides for each target, including mixed batches.
+	if spec.RetestPaused && !account.IsQualityPaused() {
+		return nil, errors.New("quality pause changed before retesting")
 	}
-	if !account.IsSchedulable() && (!spec.RetestPaused || !account.IsQualityPaused()) {
-		return nil, errors.New("account is paused or unavailable; explicitly enable diagnostic retesting for quality-paused accounts")
+	spec.RetestPaused = account.IsQualityPaused()
+	if reason := account.QualityTestBlock(ctx, spec.Model, spec.RetestPaused); reason != "" {
+		return nil, errors.New(reason)
 	}
 	run, err := s.repo.Enqueue(ctx, accountID, spec)
 	if err == nil {

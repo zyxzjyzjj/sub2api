@@ -27,6 +27,24 @@ beforeEach(() => {
 })
 
 describe('account quality admin workflow', () => {
+  it('retests the original pause trigger without opening history or using another account settings', async () => {
+    mocks.query.account = ''
+    mocks.list.mockResolvedValue({ items: [{ id: 2, name: 'paused', phase: 'stopped', paused: true, latest: {} }], next: 0 })
+    const spec = { test: 'candy', model: 'paused-model', effort: 'high', runs: 1 }
+    mocks.state.mockResolvedValue({
+      ...state(2), schedulable: false,
+      quality_pause: { paused: true, run_id: 42, test: 'candy', model: 'paused-model' },
+      runs: [{ id: 42, account_id: 2, spec }]
+    })
+    const wrapper = mountView(); await flushPromises()
+    await wrapper.get('[data-testid="quality-retest-2"]').trigger('click'); await flushPromises()
+    expect(mocks.run).toHaveBeenCalledWith(2, { ...spec, retest_paused: true })
+    expect(wrapper.find('.quality-history-panel').exists()).toBe(false)
+    mocks.state.mockResolvedValue(state(2))
+    await wrapper.get('[data-testid="quality-retest-2"]').trigger('click'); await flushPromises()
+    expect(mocks.run).toHaveBeenCalledTimes(1)
+    expect(mocks.error).toHaveBeenCalledWith('pauseChanged')
+  })
   it('shows all pages and all tests without loading histories, including after refresh and filtering', async () => {
     mocks.query.account = ''
     const latest = { id: 10, created_at: '2026-12-02T02:00:00Z', model: 'native-alias', status: 'passed' }

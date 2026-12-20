@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -3437,6 +3438,16 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 		}
 	}
 
+	// Match the worker's run -> account lock order when enabling a batch.
+	// Keep the switch, pause, restored groups and outbox in one transaction.
+	enable := updates.Schedulable != nil && *updates.Schedulable
+	activeTx := dbent.TxFromContext(ctx)
+	if enable && activeTx != nil {
+		if _, err := exec.ExecContext(ctx, `SELECT id FROM account_quality_runs
+			WHERE account_id=ANY($1) AND state IN ('queued','running') ORDER BY id FOR UPDATE`, pq.Array(ids)); err != nil {
+			return 0, err
+		}
+	}
 	result, err := exec.ExecContext(ctx, query, args...)
 	if err != nil {
 		return 0, err
@@ -3457,6 +3468,34 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 		}
 		if rows != expectedRows {
 			return 0, service.ErrUpstreamBillingProbeAccountInvalid
+		}
+	}
+	if enable && activeTx != nil {
+		client := activeTx.Client()
+		paused, err := client.QueryContext(ctx, `SELECT id FROM accounts WHERE id=ANY($1) AND deleted_at IS NULL
+			AND extra->'quality_pause'->>'paused'='true' ORDER BY id`, pq.Array(ids))
+		if err != nil {
+			return 0, err
+		}
+		var targets []int64
+		for paused.Next() {
+			var id int64
+			if err := paused.Scan(&id); err != nil {
+				_ = paused.Close()
+				return 0, err
+			}
+			targets = append(targets, id)
+		}
+		err = paused.Err()
+		_ = paused.Close()
+		if err != nil {
+			return 0, err
+		}
+		quality := &accountQualityRepository{client: client, accounts: r}
+		for _, id := range targets {
+			if err := quality.resume(ctx, client, id); err != nil {
+				return 0, fmt.Errorf("resume account %d: %w", id, err)
+			}
 		}
 	}
 	if rows > 0 {

@@ -213,6 +213,22 @@ func (h *AccountHandler) QualityRun(c *gin.Context) {
 		response.BadRequest(c, "Invalid evaluation request")
 		return
 	}
+	if adminaccess.RestrictedFromContext(c.Request.Context()) != nil {
+		policy, err := h.qualityService.Policy(c.Request.Context(), id)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		if policy.Phase == "stopped" {
+			groups := []*int64{policy.NormalGroupID, policy.QuarantineGroupID}
+			for i := range policy.OriginalGroups {
+				groups = append(groups, &policy.OriginalGroups[i].GroupID)
+			}
+			if !h.qualityGroupPermission(c, id, groups) {
+				return
+			}
+		}
+	}
 	value, err := h.qualityService.Run(c.Request.Context(), id, spec)
 	if errors.Is(err, sql.ErrNoRows) {
 		response.Error(c, http.StatusConflict, "This account already has a queued or running evaluation")

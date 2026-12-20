@@ -65,7 +65,7 @@ export interface QualityOutcome {
   confirmed_failure: boolean
   message?: string
   reviewed?: boolean
-  action?: 'quarantined' | 'quarantine_retest' | 'recovered' | 'quarantine_stopped' | 'quarantine_blocked'
+  action?: 'retest_recovered' | 'still_paused' | 'quarantined' | 'quarantine_retest' | 'recovered' | 'quarantine_stopped' | 'quarantine_blocked'
   review_reason?: string
 }
 export interface QualityRun {
@@ -111,7 +111,7 @@ export interface QualityState {
   platform: string
   type: string
   schedulable: boolean
-  quality_pause: { paused: boolean; reason?: string; run_id?: number } | null
+  quality_pause: { paused: boolean; test?: QualityTest; model?: string; reason?: string; run_id?: number } | null
   plans: QualityPlan[]
   runs: QualityRun[]
   siwc_bound: boolean

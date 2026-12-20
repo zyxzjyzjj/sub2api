@@ -24,6 +24,37 @@ type qualityAccountsStub struct {
 	account *Account
 }
 
+func TestQualityRetestOnlyOverridesItsOwnPause(t *testing.T) {
+	ctx := context.Background()
+	account := &Account{ID: 5, Platform: PlatformOpenAI, Status: StatusActive,
+		Extra: map[string]any{AccountQualityPauseKey: map[string]any{"paused": true, "test": "candy", "model": "model"}}}
+	run := AccountQualityRun{Spec: accountquality.Request{Test: "candy", Model: "model", RetestPaused: true}}
+	pass := true
+	out := AccountQualityOutcome{Status: "passed", Results: []accountquality.Result{{Status: "passed", Passed: &pass}}}
+	require.True(t, account.CanRecoverFromQuality(ctx, run, out))
+	require.False(t, account.IsSchedulable(), "testing must not open traffic before commit")
+	require.True(t, account.IsQualityPaused())
+	require.NotEmpty(t, account.QualityTestBlock(ctx, "model", false))
+	run.Spec.Model = "other"
+	require.False(t, account.CanRecoverFromQuality(ctx, run, out))
+	run.Spec.Model = "model"
+	run.Spec.Test = "siwc"
+	require.False(t, account.CanRecoverFromQuality(ctx, run, out))
+	run.Spec.Test = "candy"
+	out.Results = append(out.Results, accountquality.Result{Status: "error"})
+	require.False(t, account.CanRecoverFromQuality(ctx, run, out))
+	until := time.Now().Add(time.Hour)
+	account.RateLimitResetAt = &until
+	require.NotEmpty(t, account.QualityTestBlock(ctx, "model", true))
+	account.RateLimitResetAt = nil
+	account.Status = StatusError
+	require.NotEmpty(t, account.QualityTestBlock(ctx, "model", true))
+	account.Status = StatusActive
+	delete(account.Extra, AccountQualityPauseKey)
+	require.NotEmpty(t, account.QualityTestBlock(ctx, "model", true))
+	require.NotEmpty(t, account.QualityTestBlock(ctx, "model", false))
+}
+
 func (r *qualityAccountsStub) GetByID(context.Context, int64) (*Account, error) {
 	return r.account, nil
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -174,6 +175,53 @@ func (a *Account) IsQualityPaused() bool {
 	value, _ := a.Extra[AccountQualityPauseKey].(map[string]any)
 	paused, _ := value["paused"].(bool)
 	return paused
+}
+
+// QualityTestBlock ignores only the scheduling switch owned by quality testing.
+// This private copy never enters normal routing or changes the account's pause.
+func (a *Account) QualityTestBlock(ctx context.Context, model string, retest bool) string {
+	if a == nil || !a.IsActive() {
+		return "account is inactive or in error"
+	}
+	if retest != a.IsQualityPaused() {
+		return "quality pause changed before testing"
+	}
+	if !a.Schedulable && !retest {
+		return "account scheduling is manually disabled"
+	}
+	probe := *a
+	if retest {
+		probe.Schedulable = true
+		probe.Extra = maps.Clone(a.Extra)
+		delete(probe.Extra, AccountQualityPauseKey)
+	}
+	if !probe.IsSchedulableForModelWithContext(ctx, model) {
+		return "account or model is cooling down, expired or out of quota"
+	}
+	return ""
+}
+
+func (a *Account) CanRecoverFromQuality(ctx context.Context, run AccountQualityRun, out AccountQualityOutcome) bool {
+	if !run.Spec.RetestPaused || run.QuarantineCycle != 0 || out.Status != "passed" || out.ConfirmedFailure ||
+		a.QualityTestBlock(ctx, run.Spec.Model, true) != "" {
+		return false
+	}
+	pause, _ := a.Extra[AccountQualityPauseKey].(map[string]any)
+	if pause["test"] != run.Spec.Test || pause["model"] != run.Spec.Model {
+		return false
+	}
+	if run.Spec.Test == "pelican" {
+		return out.Reviewed
+	}
+	if len(out.Results) == 0 {
+		return false
+	}
+	for _, sample := range out.Results {
+		if sample.Passed == nil || !*sample.Passed || sample.Status != "passed" {
+			return false
+		}
+	}
+	return true
 }
 
 // QualityOverviewRow exposes only the latest verdict per test. Answers, drawings,

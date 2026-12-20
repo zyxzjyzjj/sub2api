@@ -239,7 +239,16 @@ func (r *accountQualityRepository) ScheduleDue(ctx context.Context) error {
 		if e != nil {
 			return e
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO account_quality_runs(account_id,plan_id,plan_revision,spec,policy_revision) SELECT a.id,$2,$3,$4,COALESCE(q.revision,0) FROM accounts a LEFT JOIN account_quality_policies q ON q.account_id=a.id WHERE a.id=$1 AND a.deleted_at IS NULL AND a.status='active' AND a.schedulable=true AND COALESCE((a.extra->'quality_pause'->>'paused')::boolean,false)=false AND (q.account_id IS NULL OR q.phase='normal') ON CONFLICT (account_id) WHERE state IN ('queued','running') DO NOTHING`, p.AccountID, p.ID, p.Revision, data); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO account_quality_runs(account_id,plan_id,plan_revision,spec,policy_revision)
+			SELECT a.id,$2,$3,jsonb_set($4::jsonb,'{retest_paused}',to_jsonb(a.paused)),COALESCE(q.revision,0)
+			FROM (SELECT id,schedulable,extra->'quality_pause' AS pause,
+				COALESCE(extra->'quality_pause'->>'paused'='true',false) AS paused
+				FROM accounts WHERE id=$1 AND deleted_at IS NULL AND status='active') a
+			LEFT JOIN account_quality_policies q ON q.account_id=a.id
+			WHERE (a.schedulable AND NOT a.paused AND COALESCE(q.phase,'normal')='normal')
+				OR (a.paused AND COALESCE(q.phase,'normal') IN ('normal','stopped')
+					AND a.pause->>'test'=$4::jsonb->>'test' AND a.pause->>'model'=$4::jsonb->>'model')
+			ON CONFLICT (account_id) WHERE state IN ('queued','running') DO NOTHING`, p.AccountID, p.ID, p.Revision, data); err != nil {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE account_quality_plans SET next_run_at=NOW()+interval_minutes*INTERVAL '1 minute' WHERE id=$1`, p.ID); err != nil {
@@ -441,17 +450,41 @@ func (r *accountQualityRepository) finish(ctx context.Context, run service.Accou
 		newState, outcome.ConfirmedFailure, outcome.Status = "cancelled", false, "cancelled"
 		outcome.Message = "Account quarantine settings changed"
 	}
-	eligible := newState == "completed" && planValid && identity != "" && identity == currentIdentity && account.IsActive() && account.Schedulable && !account.IsQualityPaused()
+	valid := newState == "completed" && planValid && identity != "" && identity == currentIdentity && account.IsActive()
+	eligible := valid && account.Schedulable && !account.IsQualityPaused() && !run.Spec.RetestPaused
 	quarantineTest := service.QualityQuarantineTest(run.Spec.Test) || (review != nil && run.Spec.Test == "pelican")
 	paused := outcome.ConfirmedFailure && run.Spec.StopOnFailure && eligible && policy.Phase == "normal" && (!policy.Enabled || !quarantineTest)
 	routingChanged := false
-	if policy.Enabled && quarantineTest || policy.Phase != "normal" {
+	if valid && account.CanRecoverFromQuality(txctx, run, outcome) && (policy.Phase == "normal" || policy.Phase == "stopped") {
+		// Keep this verdict and the routing change in the same transaction.
+		// A manual change to the quarantine bindings must never be overwritten.
+		canRestore := true
+		if policy.Phase == "stopped" {
+			groups, e := qualityBindings(txctx, client, account.ID)
+			if e != nil {
+				return false, e
+			}
+			canRestore = qualityPolicyOwnsGroups(policy, groups) && validateQualityGroups(txctx, client, account, qualityGroupIDs(policy.OriginalGroups)) == nil
+		}
+		if canRestore {
+			if err = r.restoreQualityPause(txctx, client, account, policy, "Original groups restored after passing retest"); err != nil {
+				return false, err
+			}
+			outcome.Action = "retest_recovered"
+			routingChanged = true
+		} else {
+			outcome.Action = "quarantine_blocked"
+			outcome.Message = "Retest passed but group bindings changed or original groups are unavailable"
+		}
+	} else if policy.Enabled && quarantineTest || policy.Phase != "normal" {
 		paused, routingChanged, err = r.quarantineTransition(txctx, client, account, policy, run, &outcome, currentIdentity, eligible)
 		if err != nil {
 			return false, err
 		}
 	}
-	if outcome.ConfirmedFailure && !paused && run.Spec.StopOnFailure {
+	if run.Spec.RetestPaused && newState == "completed" && outcome.Action == "" && account.IsQualityPaused() {
+		outcome.Action = "still_paused"
+	} else if outcome.ConfirmedFailure && !paused && run.Spec.StopOnFailure {
 		if outcome.Action == "" {
 			outcome.Message = "Account was not paused: newer tests, settings, identity or account state changed"
 		}
@@ -569,6 +602,14 @@ func (r *accountQualityRepository) resume(ctx context.Context, client *dbent.Cli
 	if err != nil {
 		return err
 	}
+	if _, err = client.ExecContext(ctx, `UPDATE account_quality_runs SET cancel_requested=true,state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END WHERE account_id=$1 AND state IN ('queued','running')`, accountID); err != nil {
+		return err
+	}
+	return r.restoreQualityPause(ctx, client, account, policy, "Original groups restored by administrator")
+}
+
+func (r *accountQualityRepository) restoreQualityPause(ctx context.Context, client *dbent.Client, account *service.Account, policy *service.AccountQualityPolicy, message string) error {
+	accountID := account.ID
 	if policy.Phase == "stopped" {
 		groups, e := qualityBindings(ctx, client, accountID)
 		if e != nil {
@@ -577,7 +618,7 @@ func (r *accountQualityRepository) resume(ctx context.Context, client *dbent.Cli
 		if !qualityPolicyOwnsGroups(policy, groups) {
 			return errors.New("quarantine groups were manually changed; resolve them before resuming")
 		}
-		if err = replaceQualityGroups(ctx, client, account, policy.OriginalGroups); err != nil {
+		if err := replaceQualityGroups(ctx, client, account, policy.OriginalGroups); err != nil {
 			return err
 		}
 		policy.Phase = "normal"
@@ -589,15 +630,12 @@ func (r *accountQualityRepository) resume(ctx context.Context, client *dbent.Cli
 		policy.OriginalGroups = nil
 		policy.SuccessStreak = 0
 		policy.FailureStreak = 0
-		policy.Message = "Original groups restored by administrator"
-		if err = persistQualityPolicy(ctx, client, policy); err != nil {
+		policy.Message = message
+		if err := persistQualityPolicy(ctx, client, policy); err != nil {
 			return err
 		}
 	}
-	if _, err = client.ExecContext(ctx, `UPDATE account_quality_runs SET cancel_requested=true,state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END WHERE account_id=$1 AND state IN ('queued','running')`, accountID); err != nil {
-		return err
-	}
-	if err = r.accounts.UpdateExtra(ctx, accountID, map[string]any{service.AccountQualityPauseKey: map[string]any{"paused": false, "restored_at": time.Now().UTC()}}); err != nil {
+	if err := r.accounts.UpdateExtra(ctx, accountID, map[string]any{service.AccountQualityPauseKey: map[string]any{"paused": false, "restored_at": time.Now().UTC()}}); err != nil {
 		return err
 	}
 	return r.setSchedulable(ctx, client, accountID, true)

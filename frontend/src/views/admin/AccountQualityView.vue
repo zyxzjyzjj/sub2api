@@ -32,7 +32,7 @@
 
         <p v-if="loadError" role="alert" class="quality-notice bad">{{ loadError }}</p>
         <div v-if="state?.quality_pause?.paused" class="quality-notice bad quality-pause-notice">
-          <div><strong><Icon name="ban" size="sm" aria-hidden="true" />{{ q('paused') }}</strong><p>{{ state.quality_pause.reason }} · #{{ state.quality_pause.run_id }}</p></div>
+          <div><strong><Icon name="ban" size="sm" aria-hidden="true" />{{ q('paused') }}</strong><p>{{ q('recoveryHint', { test: state.quality_pause.test ? q(state.quality_pause.test) : '—', model: state.quality_pause.model ?? '—' }) }} · #{{ state.quality_pause.run_id }}</p></div>
           <button type="button" class="quality-button ghost" :disabled="busy" @click="resume">{{ q('resume') }}</button>
         </div>
 
@@ -72,7 +72,6 @@
                   <label v-if="form.test === 'pelican'" class="quality-field"><span>{{ q('variant') }}</span><select v-model="form.variant"><option value="original">{{ q('original') }}</option><option value="all-in-one">{{ q('allInOne') }}</option></select></label>
                   <template v-if="form.test === 'fingerprint'"><label class="quality-field"><span>{{ q('sampleConcurrency') }}</span><input v-model.number="form.sample_concurrency" type="number" min="1" max="3" required /></label><label class="quality-field"><span>{{ q('confidence') }}</span><input v-model.number="form.fingerprint_confidence" type="number" min="0.5" max="1" step="0.01" required /></label></template>
                 </div>
-                <label class="quality-retest"><input v-model="form.retest_paused" type="checkbox" />{{ q('retestPaused') }}</label>
                 <p>{{ q('compatibility') }}</p><p>{{ q('heuristic') }}</p>
               </div>
             </details>
@@ -170,6 +169,9 @@
               </button>
               <div class="quality-row-tools">
                 <button v-if="row.running" type="button" class="quality-button small danger" :disabled="busy" @click="cancelAccount(row.id)">{{ q('stop') }}</button>
+                <button v-else-if="row.paused" type="button" class="quality-button small primary" :disabled="busy || stateLoading" :title="q('retestHint')" :data-testid="`quality-retest-${row.id}`" @click="retest(row.id)">
+                  <Icon name="refresh" size="xs" aria-hidden="true" />{{ q('retest') }}
+                </button>
                 <button type="button" class="quality-button small ghost" :disabled="busy" :data-testid="`quality-configure-${row.id}`" @click="openEditor(row.id)">
                   <Icon name="cog" size="xs" aria-hidden="true" />{{ q('configure') }}
                 </button>
@@ -197,7 +199,7 @@
                     <button type="button" class="quality-history-card-head" :aria-expanded="expandedRun === run.id" @click="expandedRun = expandedRun === run.id ? null : run.id">
                       <Icon name="chevronRight" size="xs" class="quality-chevron" aria-hidden="true" /><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(run)" :reviewed="run.result.reviewed" /><span><Icon name="calendar" size="xs" aria-hidden="true" /><time class="quality-mono">{{ formatTime(run.created_at) }}</time></span><span class="quality-record-model"><Icon name="sparkles" size="xs" aria-hidden="true" /><span class="quality-mono">{{ run.spec.model }}<span v-if="run.spec.effort !== 'none'"> ({{ run.spec.effort }})</span></span></span><span class="quality-record-source">{{ q(run.quarantine_cycle ? 'quarantineRetest' : run.plan_revision ? 'scheduled' : 'manual') }}</span></button>
                     <template v-if="expandedRun === run.id">
-                    <div class="quality-history-card-body"><div><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(run)" :reviewed="run.result.reviewed" /><span v-if="run.result.action" class="quality-tag">{{ q(run.result.action) }}</span><span v-if="run.paused_account" class="quality-tag paused">{{ q('pausedShort') }}</span><span v-if="run.result.status === 'review'" class="quality-review-note">{{ q('review') }}</span><AccountQualityMetrics v-if="run.result.results?.length" :results="run.result.results" /><p v-if="run.result.message" class="quality-result-message">{{ run.result.message }}</p></div><button type="button" class="quality-button ghost small" :disabled="busy" @click="openDetails(run)"><Icon name="eye" size="xs" aria-hidden="true" />{{ q('details') }}</button></div>
+                    <div class="quality-history-card-body"><div><AccountQualityVerdict :test="form.test" :status="qualityRunStatus(run)" :reviewed="run.result.reviewed" /><span v-if="run.result.action" class="quality-tag">{{ q(run.result.action) }}</span><span v-if="run.paused_account" class="quality-tag paused">{{ q('pausedAtRun') }}</span><span v-if="run.result.status === 'review'" class="quality-review-note">{{ q('review') }}</span><AccountQualityMetrics v-if="run.result.results?.length" :results="run.result.results" /><p v-if="run.result.message" class="quality-result-message">{{ run.result.message }}</p></div><button type="button" class="quality-button ghost small" :disabled="busy" @click="openDetails(run)"><Icon name="eye" size="xs" aria-hidden="true" />{{ q('details') }}</button></div>
                     <AccountQualityDrawing v-if="form.test === 'pelican' && run.state === 'completed' && (run.result.status === 'review' || run.result.reviewed)" :html="drawings.get(run.id)" :title="q('preview')" @visible="loadDrawing(run)">
                       <button type="button" class="quality-drawing-button" :aria-label="q('openDrawing')" @click="openDetails(run)"></button>
                     </AccountQualityDrawing>
@@ -346,7 +348,7 @@ const errorMessage = (error: unknown) => {
   return responseError.response?.data?.message || responseError.message || q('actionError')
 }
 const requestSpec = (): QualityRequest => ({ ...form, effort: form.test === 'fingerprint' || form.test === 'siwc' ? 'none' : form.effort })
-// Diagnostic retesting is an explicit manual action, never an automatic schedule setting.
+// The server derives recovery eligibility independently for each account.
 const configurationPayload = () => ({ spec: { ...requestSpec(), retest_paused: false }, enabled: planEnabled.value, interval_minutes: interval.value })
 const dirty = computed(() => JSON.stringify(configurationPayload()) !== savedSignature.value)
 const draftKey = (id: number, test: QualityTest) => `${id}:${test}`
@@ -514,6 +516,20 @@ async function runTests(batch: boolean) {
   const spec = requestSpec()
   await act(async () => { await forAccounts(ids, async id => { await accountQualityAPI.run(id, spec) }, q('started')) })
 }
+async function retest(id: number) {
+  await act(async () => {
+    const target = await accountQualityAPI.state(id)
+    const pause = target.quality_pause
+    if (!pause?.paused || !pause.run_id) throw new Error(q('pauseChanged'))
+    const prior = target.runs.find(run => run.id === pause.run_id)
+      ?? await accountQualityAPI.detail(id, pause.run_id)
+    if (prior.account_id !== id || prior.spec.test !== pause.test || prior.spec.model !== pause.model) {
+      throw new Error(q('pauseChanged'))
+    }
+    await accountQualityAPI.run(id, { ...prior.spec, retest_paused: true })
+    app.showSuccess(q('started'))
+  })
+}
 async function runAccount(id: number) {
   if (busy.value || currentID.value !== id) return
   if (!settingsForm.value?.checkValidity()) {
@@ -610,12 +626,16 @@ async function poll() {
   }
   if (!disposed) timer = setTimeout(poll, classified.value.some(row => row.running) ? 3000 : 15000)
 }
+function refreshOnReturn() {
+  if (document.visibilityState === 'visible' && !busy.value && !listLoading.value && !stateLoading.value) void refreshPage()
+}
 onMounted(async () => {
+  document.addEventListener('visibilitychange', refreshOnReturn)
   const id = Number(route.query.account)
   editorOpen.value = Number.isSafeInteger(id) && id > 0
   const initial = editorOpen.value ? selectAccount(id) : Promise.resolve()
   await Promise.all([initial, loadAccounts(), accountQualityAPI.metadata().then(value => { if (!disposed) metadata.value = value }).catch(() => {}), groupsAPI.getAll().then(value => { if (!disposed) groups.value = value }).catch(error => { if (!disposed) groupsError.value = `${q('groupsLoadError')}: ${errorMessage(error)}` })])
   if (!disposed) timer = setTimeout(poll, 3000)
 })
-onUnmounted(() => { disposed = true; stateVersion++; listVersion++; detailVersion++; clearTimeout(timer) })
+onUnmounted(() => { document.removeEventListener('visibilitychange', refreshOnReturn); disposed = true; stateVersion++; listVersion++; detailVersion++; clearTimeout(timer) })
 </script>
